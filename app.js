@@ -227,19 +227,143 @@ function tickClocks() {
 }
 document.addEventListener('visibilitychange',tickClocks);
 window.addEventListener('pageshow',tickClocks);
-function avatar(id) {
-  const words=t.players[id].trim().split(/\s+/);
+function avatar(id) {return personAvatar(t.players[id],id);}
+function personAvatar(name,id) {
+  const words=name.trim().split(/\s+/);
   const initials=Array.from(words[0])[0]+(words.length>1?Array.from(words.at(-1))[0]:'');
   return `<span class="avatar av${id%6}" aria-hidden="true">${esc(initials.toUpperCase())}</span>`;
 }
 const h2=(symbol,text,count)=>`<h2>${icon(symbol,23)}${text}${count===undefined?'':`<span class="count">${count}</span>`}</h2>`;
+// A lista é privada e independente do plantel de cada edição.
+let directory;
+function directoryBadge(){
+  if(!directory)return '';
+  const {count,pending,failed,unsaved}=directory.status();
+  const warning=failed?'Sem ligação':unsaved?'Sem cópia local':pending?'A guardar…':'';
+  return warning?`<small class="warning">${warning}</small>`:`<span class="count">${count}</span>`;
+}
+function startDirectory(){
+  if(spectator || lobby || (hosted && editorRole!=='owner'))return;
+  directory=MatchdayPlayers.create({online:hosted,cloud:Live,
+    storage:{getItem:k=>localStorage.getItem(k),setItem:(k,v)=>localStorage.setItem(k,v)},
+    onChange:()=>{const label=$('#saved-player-count');if(label)label.innerHTML=directoryBadge();}
+  });
+  const known=tournaments.filter(item=>!hosted || !item.privateCopy).flatMap(item=>item.players);
+  directory.refresh(known);
+}
+window.addEventListener('online',()=>directory?.flush());
+async function reusePlayers(){
+  if(!directory || t.stages.length || spectator || lobby || (hosted && editorRole!=='owner'))return;
+  const item=t;
+  modal('Reutilizar lista de jogadores','<p role="status">A consultar os nomes guardados…</p>');
+  const loading=$('#modal-form');
+  let remote=[],stale=false;
+  if(hosted){
+    try{remote=await Live.playerLists();}catch{stale=true;}
+  }
+  const groups=MatchdayPlayers.groups(item,tournaments,remote);
+  await directory.refresh([...remote.flatMap(row=>Array.isArray(row.players)?row.players:[]),
+    ...tournaments.filter(x=>!hosted || !x.privateCopy).flatMap(x=>x.players)]);
+  if(!dialog.open || loading!==$('#modal-form') || item!==t || t.stages.length)return;
+  const list=directory.names();
+  const warning=stale || directory.status().failed?
+    '<p class="warning picker-warning">Sem ligação à lista online. A mostrar os nomes guardados neste dispositivo.</p>':'';
+  if(!list.length){
+    modal('Reutilizar lista de jogadores',`${warning}<div class="empty saved-empty">${icon('users',38)}
+      <h3>A lista ainda está vazia</h3><p>Os jogadores que inscreveres ficam guardados para os próximos torneios.</p></div>
+      ${button('batch','Adicionar vários jogadores','btn primary big','batch')}
+      ${button('close','Voltar às inscrições','btn quiet big')}`);
+    return;
+  }
+  const existing=new Set(item.players.map(T.key));
+  const selectable=list.filter(name=>!existing.has(T.key(name)));
+  const capacity=T.limits.players-item.players.length;
+  const all=selectable.length<=capacity;
+  const sources=groups.filter(group=>list.some(name=>group.keys.has(T.key(name))));
+  const source=sources.length?select('Escolher lista de jogadores','player-source',-1,
+    [[-1,'Todos os jogadores guardados'],...sources.map((group,i)=>[i,group.title+' · '+group.players.length])]):'';
+  modal('Reutilizar lista de jogadores',`<div class="saved-picker">${warning}
+    ${source}
+    ${list.length>8?'<input type="search" aria-label="Procurar jogador" id="player-search" placeholder="Procurar jogador" autocomplete="off">':''}
+    <div class="line saved-tools"><label class="checkbox"><input id="players-all" type="checkbox" ${all?'checked':''}>Selecionar todos</label>
+      <small role="status" id="players-selected"></small></div>
+    <div class="saved-list">${list.map((name,i)=>{
+      const enrolled=existing.has(T.key(name));
+      return `<div class="saved-row" data-index="${i}">
+        <label><input type="checkbox" name="player${i}" ${enrolled?'checked disabled':all?'checked':''}>
+          ${personAvatar(name,i)}<b>${esc(name)}</b>${enrolled?'<small>Inscrito</small>':''}</label>
+        ${mini('hide-saved:'+i,'Ocultar '+name+' da lista guardada','close','red-hover')}</div>`;
+    }).join('')}<p id="players-none" hidden>Sem jogadores para esta pesquisa.</p></div>
+    <p class="hint">Podes retirar alguém deste torneio sem perder o nome guardado. Os novos inscritos entram sem equipa.</p>
+    </div>`,'Adicionar selecionados',data=>{
+      if(item!==t || t.stages.length)return error('O torneio mudou. Volta a abrir a lista.');
+      const names=list.filter((name,i)=>!existing.has(T.key(name)) && data.has('player'+i));
+      if(!names.length)return error('Seleciona pelo menos um jogador que ainda não esteja inscrito.');
+      const message=addNames(names,true);
+      if(message)error(message);
+      else toast(fmt(names.length,'jogador adicionado.','jogadores adicionados.'));
+    },{symbol:'add'});
+  const form=$('#modal-form'), pick=$('#players-all'), search=$('#player-search');
+  const sourceSelect=form.querySelector('[name=player-source]');
+  const rows=Array.from(form.querySelectorAll('.saved-row'));
+  const inputs=rows.map(row=>row.querySelector('input'));
+  const submit=form.querySelector('[type=submit]');
+  function sync(){
+    let chosen=0,visible=0,checked=0;
+    inputs.forEach((input,i)=>{
+      if(input.disabled)return;
+      if(input.checked)chosen++;
+      if(!rows[i].hidden){visible++;if(input.checked)checked++;}
+    });
+    pick.checked=visible>0 && checked===visible;
+    pick.indeterminate=checked>0 && checked<visible;
+    pick.disabled=visible===0;
+    const label=$('#players-selected');
+    label.textContent=capacity===0?'Limite de 64 jogadores':!selectable.length?'Todos inscritos':
+      chosen>capacity?'Só há '+capacity+' vagas':fmt(chosen,'selecionado','selecionados');
+    label.classList.toggle('warning',chosen>capacity);
+    submit.disabled=!chosen || chosen>capacity;
+    $('#players-none').hidden=rows.some(row=>!row.hidden);
+  }
+  const fold=name=>T.key(name).normalize('NFD').replace(/\p{M}/gu,'');
+  function filter(reset){
+    const source=sourceSelect?sources[+sourceSelect.value]:null;
+    const term=fold(search?.value||'');
+    const canAll=list.filter(name=>!existing.has(T.key(name)) && (!source || source.keys.has(T.key(name)))).length<=capacity;
+    rows.forEach((row,i)=>{
+      const include=!source || source.keys.has(T.key(list[i]));
+      row.hidden=!include || !fold(list[i]).includes(term);
+      if(reset && !inputs[i].disabled)inputs[i].checked=include && canAll;
+    });
+    sync();
+  }
+  if(sourceSelect)sourceSelect.onchange=()=>{if(search)search.value='';filter(true);};
+  if(search)search.oninput=()=>filter(false);
+  pick.onchange=()=>{
+    inputs.forEach((input,i)=>{if(!input.disabled && !rows[i].hidden)input.checked=pick.checked;});
+    sync();
+  };
+  rows.forEach((row,i)=>{
+    inputs[i].onchange=sync;
+    row.querySelector('button').onclick=()=>{
+      confirmBox('Ocultar jogador?',`${list[i]} deixa de aparecer na lista guardada. As inscrições e os resultados mantêm-se. Para voltar a guardar o nome, inscreve-o novamente.`,'Ocultar',()=>{
+        directory.hide(list[i]);
+        reusePlayers();
+      });
+    };
+  });
+  if(rows.length)sync();
+}
+
+
 function roster(draft) {
   const n=t.players.length,min=minimumPlayers();
   return `<section class="panel roster">
     <div class="panel-title">${h2('users','Jogadores',n)}${draft?button('batch','Adicionar vários','text-link','batch'):button('standings','Classificação','text-link','table')}</div>
     ${draft?`<form id="register" autocomplete="off"><label class="input">${icon('person',19)}
       <input id="name" name="name" value="${esc(scratch)}" aria-label="Nome do jogador" placeholder="Nome do jogador" maxlength="${T.limits.name}" required></label>
-      <button class="btn primary" type="submit">${icon('add',19)}Adicionar</button></form>`:''}
+      <button class="btn primary" type="submit">${icon('add',19)}Adicionar</button></form>
+      ${directory?button('reuse-players','Reutilizar lista de jogadores<span id="saved-player-count">'+directoryBadge()+'</span>','btn reuse-players','users'):''}`:''}
     ${!n?`<div class="empty"><img src="lineup.svg" alt="" width="240" height="122"><h3>Quem vai jogar?</h3><p>Adiciona pelo menos ${people(min)} para começar.</p></div>`:
     `<ol class="roster-list">${t.players.map((p,id)=>`<li>${avatar(id)}<div class="name">${esc(p)}${!draft?`<small>${esc(t.clubs[id]||'Equipa por jogo')}</small>`:t.config.mode==='manual'?`<input class="team-name" data-default-club="${id}" placeholder="Equipa (opcional)" maxlength="40" aria-label="Equipa de ${esc(p)}" value="${esc(t.playerTeams?.[id]||'')}" ${clubSearchAttrs}>`:''}</div>
       ${spectator?'':mini('edit:'+id,'Editar '+p,'edit') }${draft?mini('remove:'+id,'Remover '+p,'close','red-hover'):''}</li>`).join('')}</ol>
@@ -291,7 +415,7 @@ function setup() {
     </div>`:''}
   </section></div>`;
 }
-function addNames(names) {
+function addNames(names,reused=false) {
   if(!names.length || names.some(n=>!n))return 'Escreve um nome.';
   if(names.some(n=>n.length>T.limits.name))return 'Usa até 32 caracteres por nome.';
   if(names.length+t.players.length>T.limits.players)return 'Podes inscrever até 64 jogadores.';
@@ -299,8 +423,8 @@ function addNames(names) {
   if(!t.playerTeams?.length)t.playerTeams=t.players.map(()=>'');
   t.playerTeams.push(...names.map(()=>''));
   t.players.push(...names);
-  scratch='';
-  update('',true);
+  if(!reused){directory?.remember(names);scratch='';}
+  update('',!reused);
   $('.roster-list').scrollTop=$('.roster-list').scrollHeight;
   return '';
 }
@@ -314,10 +438,10 @@ function editName(id) {
       const item=t;
       return confirmBox('Alterar jogador?','O torneio sai do histórico até voltares a apurar os dados com o nome corrigido.','Alterar',()=>{
         if(item!==t)return toast('O torneio mudou. Volta a tentar.');
-        t.players[id]=next; update();
+        t.players[id]=next;directory?.remember([next]);update();
       });
     }
-    if(edit)t.players[id]=next;else t.title=next;
+    if(edit){t.players[id]=next;directory?.remember([next]);}else t.title=next;
     update();
   });
   dialog.querySelector('input').select();
@@ -791,13 +915,20 @@ function newTournament(restart=false) {
   while(tournaments.some(x=>x.title===nameSuggestion))nameSuggestion=root+' · '+suffix++;
   modal(restart?'Reiniciar torneio':'Novo torneio',`<label class="stack">Nome<input autofocus name="title" value="${esc(nameSuggestion)}" maxlength="${T.limits.title}" required></label>
      ${t.players.length?`<label class="checkbox"><input name="repeat" type="checkbox" ${restart?'checked':''}>Reutilizar jogadores e formato atuais</label>`:''}
+     ${!restart && directory?'<label class="checkbox"><input type="checkbox" name="choosePlayers">Escolher da lista de jogadores guardados</label>':''}
      <p class="hint">Começas com zero pontos e um novo sorteio. O torneio anterior fica no histórico com todos os resultados.</p>`,restart?'Reiniciar':'Criar torneio',data=>{
     const name=data.get('title').trim();
     if(!name)return error('Escreve o nome do torneio.');
     const next=T.blank(name);next.draft=true;
     if(data.has('repeat')) {next.players=t.players.slice();next.playerTeams=t.playerTeams?.slice()||[];next.config={...t.config};}
     tournaments.push(next);switchTo(tournaments.length-1);
+    if(data.has('choosePlayers') && !data.has('repeat'))reusePlayers();
   });
+  const repeat=dialog.querySelector('[name=repeat]'),choose=dialog.querySelector('[name=choosePlayers]');
+  if(repeat && choose){
+    repeat.onchange=()=>{if(repeat.checked)choose.checked=false;};
+    choose.onchange=()=>{if(choose.checked)repeat.checked=false;};
+  }
   dialog.querySelector('input')?.select();
 }
 function deleteTournament(i){
@@ -914,6 +1045,7 @@ document.addEventListener('click',e=>{
       t.playerTeams?.splice(i,1);t.players.splice(i,1);
       update('',true);break;
     case 'batch':batch();break;
+    case 'reuse-players':reusePlayers();break;
     case 'clubs':clubSettings();break;
     case 'defaults':
       if(!t.stages.length){t.config=T.blank().config;update('Formato padrão reposto.');}
@@ -1487,6 +1619,7 @@ async function startApp() {
     if(location.search)history.replaceState(history.state,'',location.pathname+location.hash);
     try{await resumeOnline();}catch{toast('Não foi possível consultar os torneios online. Verifica a ligação.');}
   }
+  startDirectory();
   render();watch();
   for(const item of tournaments)if(item.share?.pending)pushLive(item);
 }

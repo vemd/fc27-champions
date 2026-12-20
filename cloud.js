@@ -157,6 +157,32 @@
     const db = await client(true);
     return checked(await db.from(table).select('id, title:snapshot->>title, updated:snapshot->>updated').not('snapshot','is',null).order('snapshot->>updated',{ascending:false}) .limit(1000)) || [];
   }
+  // Usar sempre a sessão do organizador para o diretório. Os nomes ainda
+  // não inscritos ficam fora dos dados do torneio enviados ao público.
+  async function players() {
+    const db=await client(), rows=[], size=500;
+    for(let from=0; ;from+=size){
+      const page=checked(await db.from('matchday_players').select('player_key,name,hidden')
+        .order('player_key').range(from,from+size-1))||[];
+      rows.push(...page);
+      if(page.length<size)return rows;
+    }
+  }
+  async function savePlayers(rows) {
+    if(!rows.length)return;
+    const db=await client();
+    checked(await db.from('matchday_players').upsert(rows,{onConflict:'player_key'}));
+  }
+  async function playerLists() {
+    const db=await client(), rows=[], size=250;
+    for(let from=0; ;from+=size){
+      const page=checked(await db.from(table)
+        .select('id,title:snapshot->>title,players:snapshot->players,updated:snapshot->>updated')
+        .not('snapshot','is',null).order('id').range(from,from+size-1))||[];
+      rows.push(...page);
+      if(page.length<size)return rows;
+    }
+  }
   // Ler apenas os apuramentos e os títulos. O calendário completo só é
   // necessário ao apurar uma edição ou ao abrir a sua ligação.
   async function records() {
@@ -242,7 +268,7 @@
   }
 
   globalThis.Live = Object.freeze({
-    configured, url, read, list, records, user, login, logout, role, watch, save,
+    configured, url, read, list, records, players, savePlayers, playerLists, user, login, logout, role, watch, save,
     publish: (id, snapshot) => write(id, snapshot),
     unpublish: (id,revision) => write(id,null,revision)
   });
