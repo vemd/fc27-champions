@@ -84,7 +84,8 @@ function LiveView({t,T,button,icon,esc,h2,avatar,phaseBanner,matchDone,canEdit,t
       <section class="grid-matches lv-boards">${Array.from({length:t.config.consoles},(_,i)=>consoleCard(i+1)).join('')}</section>
       <p class="hint lv-help">${canEdit?'Atualiza os golos de cada campo durante o jogo. ':''}Os resultados parciais não contam para a classificação.</p>
       ${upcoming(following)}
-      ${scorers()}`;
+      ${t.stages.some((stage,j)=>stage.some(m=>matchDone(j,m)))?
+        `<div class="lv-summary lv-history">${recentGames()}${scorers()}</div>`:scorers()}`;
   }
   function upcoming(list) {
     if(!list.length)return '';

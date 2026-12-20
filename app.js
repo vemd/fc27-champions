@@ -8,6 +8,7 @@ const people=n=>fmt(n,'jogador','jogadores');
 const games=n=>fmt(n,'jogo','jogos');
 const KEY='matchday.fc27.v1';
 const query=new URLSearchParams(location.search);
+const directLink=query.has('torneio');
 if(location.hash.includes('access_token='))history.replaceState(null,'',location.pathname+location.search);
 const hosted=location.protocol==='https:' || (location.protocol==='http:' && !['localhost','127.0.0.1'].includes(location.hostname));
 let spectator=query.has('torneio'), lobby=hosted&&!spectator;
@@ -31,12 +32,25 @@ let t=tournaments[current] || (tournaments[0]=T.blank());
 let tab=t.stages.length?'summary':'setup', stage=Math.max(0,t.stages.length-1), playerFilter=-1, pending=false;
 let slotPage=0, scratch='', viewed=false;
 const pageSize=12;
+const route=MatchdayNavigation.create(()=>{if(!spectator || loaded)render();});
+const retryTimers=new Map(), retryCounts=new Map();
+const shouldPublish=item=>hosted && editorRole==='owner' && !spectator && item.stages.length &&
+  !item.share && !item.privateCopy && !item.title.startsWith('Cópia local · ');
+function queuePublication(item,streams=[]) {
+  item.share={id:crypto.randomUUID(),streams,creating:true,pending:true};
+  item.revision=0;
+}
 function persist(change=true) {
   if(lobby || (spectator && editorRole!=='owner'))return;
   if(change) t.updated=Math.max(t.updated+1,Date.now());
   tournaments[current]=t;
-  if(change && t.share){t.share.pending=true;pushLive(t);}
+  if(change && shouldPublish(t))queuePublication(t);
+  if(change && t.share){
+    if(!t.share.pending && !spectator)t.share.base=baseline.get(t.share.id);
+    t.share.pending=true;
+  }
   store();
+  if(change && t.share)pushLive(t);
 }
 function store() {
   if(spectator)return;
@@ -102,12 +116,14 @@ function status(x) {
 }
 function header() {
   const count=t.players.length, active=!!t.stages.length;
+  const savedLabel=!saved?'Sem cópia local':!t.share?(hosted && !active?'Inscrições':'Guardado localmente'):
+    t.share.pending?'A aguardar confirmação':connection==='offline'?'Sem ligação':'Guardado online';
   const shareButton=active?button('share','<span>'+syncLabel()+'</span>','btn share'+(t.share?' enabled':''),t.share?'live':'share','aria-label="Partilhar torneio"'):'';
   topbar.innerHTML=`<div class="wrap bar">
     <button type="button" class="brand" data-action="setup" aria-label="Matchday, torneio"><img src="mark.svg" alt="">MATCHDAY</button>
     ${lobby || spectator?`<div class="tools">${spectator?`<div class="watch-status">${watchStatus()}</div>`:''}
       ${button('online','<span>Torneios</span>','text-link public-nav','folder','aria-label="Torneios"')}
-      ${button('account',editorRole?'Conta':'Organizador','btn folder','person')}</div>`:`<div class="tools"><span class="saving ${saved?'':'warning'}">${icon(saved?'save':'info',18)}${saved?'Guardado localmente':'Sem gravação'}</span>
+      ${button('account',editorRole?'Conta':'Organizador','btn folder','person')}</div>`:`<div class="tools"><span class="saving ${saved?'':'warning'}">${icon(saved?'save':'info',18)}<span>${savedLabel}</span></span>
     ${!active && Live.configured?button('online','<span>Torneios públicos</span>','text-link public-nav','live','aria-label="Torneios públicos"'):''}${shareButton}${button('library','Os meus torneios','btn folder','folder')}</div>`}
   </div>`;
   const nav=[['setup','trophy','Torneio'],['summary','grid','Resumo'],['live','live','Live'],['games','calendar','Jogos'],['standings','table','Classificação'],['bracket','tree','Eliminatórias']];
@@ -129,10 +145,13 @@ function header() {
     </div></nav>`;
 }
 function render() {
+  const restored=route.read(t,tab,lobby);
+  if(restored)({tab,stage,playerFilter,pending,slotPage,viewed}=restored);
   document.title=t.title+' · Matchday';
-  if(lobby){renderLobby();return;}
   const overview=()=>LiveView({t,T,button,icon,esc,h2,avatar,phaseBanner,matchCard,matchDone,canEdit:canScore(t.stages.length-1),tab,liveGames:T.liveGames(t)});
-  app.innerHTML=header()+`<div class="wrap content">${({setup,summary:overview,live:overview,games:schedule,standings,bracket})[tab]()}</div>`;
+  if(lobby)renderLobby();
+  else app.innerHTML=header()+`<div class="wrap content">${({setup,summary:overview,live:overview,games:schedule,standings,bracket})[tab]()}</div>`;
+  route.sync({tab,stage,playerFilter,pending,slotPage,viewed},lobby);
   const nav=$('.navigation'),active=$('.nav-item[aria-current]');
   if(active && nav.scrollWidth>nav.clientWidth)nav.scrollLeft=active.offsetLeft-nav.offsetLeft-50;
 }
@@ -253,17 +272,17 @@ function draw() {
   }
   const proposal=T.draw(t);
   const q=T.cut(t);
-  modal('Sorteio do torneio',`<p>Confirma a distribuição antes de começar.</p>
+  modal('Sorteio do torneio',`<p>${hosted?'Ao iniciar, os nomes, equipas e resultados ficam públicos e atualizam-se em direto.':'Confirma a distribuição antes de começar.'}</p>
     <div class="draw-list">${proposal.order.map((id,i)=>`<div class="line"><span class="seed">${i+1}</span>${avatar(id)}<b>${esc(t.players[id])}</b>${proposal.config.mode==='manual'?`<input aria-label="Equipa de ${esc(t.players[id])}" class="draw-team" data-default-club="${id}" maxlength="40" placeholder="Equipa" value="${esc(proposal.clubs[id]||'')}">`:`<span>${esc(proposal.clubs[id]||'Por jogo')}</span>`}</div>`).join('')}</div>
     <div class="summary"><b>${games(proposal.stages[0].length)} na liga · ${people(q)} na fase final</b>
     <p>Meias-finais a duas mãos, 1.º × 4.º e 2.º × 3.º. Final a jogo único. A ordem do sorteio serve de último desempate.</p></div>`,
-    'Iniciar torneio',()=>{
+    hosted?'Iniciar e publicar':'Iniciar torneio',()=>{
       if(proposal.config.mode==='manual'){
         proposal.clubs=t.players.map((_,i)=>t.playerTeams?.[i]||'');
         for(const m of proposal.stages[0])m.teams=[proposal.clubs[m.home],proposal.clubs[m.away]];
       }
-      t=proposal;persist();navigate('live');toast('Sorteio confirmado. Bom torneio!');
-      if(hosted && editorRole==='owner')shareSettings();
+      t=proposal;delete t.privateCopy;persist();navigate('live');watch();
+      toast(hosted?'Sorteio confirmado. A publicar o torneio…':'Sorteio confirmado. Bom torneio!');
     },
     {left:button('draw','Voltar a sortear','btn quiet','shuffle'),symbol:'play'});
 }
@@ -486,7 +505,7 @@ function library() {
       ${mini('delete:'+i,'Eliminar '+item.title,'trash','red-hover')}
     </div>`).join('')}</div>
     ${Live.configured?`<div class="line cloud-library">${button('online','Torneios públicos','text-link','live')}${button('account','Conta','text-link','person')}</div>`:''}
-    <p class="hint">Os torneios ficam guardados neste navegador. Exporta uma cópia para mudar de dispositivo ou guardar os resultados em segurança.</p>
+    <p class="hint">${hosted?'Os torneios iniciados ficam disponíveis online. Em Torneios públicos podes abrir os de outros dispositivos.':'Os torneios ficam guardados neste navegador.'} Exporta uma cópia de segurança dos resultados.</p>
     ${button('export','Exportar torneio atual','btn big','export') }`);
 }
 function newTournament() {
@@ -518,7 +537,8 @@ $('#import').onchange=async e=>{
     const imported=JSON.parse(await file.text());
     delete imported.share;delete imported.streams;
     if(!T.valid(imported))throw Error();
-    tournaments.push(imported);switchTo(tournaments.length-1);toast('Torneio importado como nova cópia.');
+    imported.privateCopy=true;
+    tournaments.push(imported);switchTo(tournaments.length-1);toast('Cópia importada. Usa Partilhar para a publicar.');
   } catch {error('Cópia inválida. Escolhe um ficheiro JSON exportado pelo Matchday.');}
 };
 function rules(){
@@ -673,6 +693,8 @@ function watchStatus() {
 }
 function refreshStatus(){
   if($('.share span'))$('.share span').textContent=syncLabel();
+  if($('.saving span') && t.share && saved)
+    $('.saving span').textContent=t.share.pending?'A aguardar confirmação':connection==='offline'?'Sem ligação':'Guardado online';
   if($('.watch-status'))$('.watch-status').innerHTML=watchStatus();
 }
 function findItem(id){return tournaments.find(item=>item.share?.id===id);}
@@ -683,14 +705,14 @@ function unavailable(text) {
   app.innerHTML=`<div class="wrap content"><section class="panel placeholder">${icon('live',38)}<h2>Matchday</h2><p>${esc(text)}</p>
     <a class="text-link" href="./">Página inicial</a></section></div>`;
 }
-function receive(id,doc,force=false) {
+function receive(id,doc,force=false,mergeBase=null) {
   const old=findItem(id);
   if(!force && old?.share?.pending){
     deferred.set(id,doc);return;
   }
   if(!doc) {
     if(spectator){unavailable('O torneio não existe ou deixou de estar partilhado.');if(!location.search)setTimeout(()=>location.reload(),1800);}
-    if(old){delete old.share;delete old.streams;store();if(!spectator && t===old)render();}
+    if(old){delete old.share;delete old.streams;old.privateCopy=true;store();if(!spectator && t===old)render();}
     return;
   }
   if(old && !force && old.revision>=doc.revision)return;
@@ -700,10 +722,11 @@ function receive(id,doc,force=false) {
     else toast('Não foi possível ler a cópia online.');
     return;
   }
-  next.share={id,streams:next.streams,pending:false};delete next.streams;
+  next.share={id,streams:next.streams,pending:!!mergeBase};delete next.streams;
+  if(mergeBase)next.share.base=mergeBase;
   const index=spectator?0:tournaments.indexOf(old);
   if(index<0)return;
-  baseline.set(id,structuredClone(doc));
+  baseline.set(id,structuredClone(mergeBase||doc));
   tournaments[index]=next;store();
   if(index!==current)return;
   const moved=next.stages.length!==t.stages.length;
@@ -719,7 +742,7 @@ function receive(id,doc,force=false) {
   render();
 }
 function watch() {
-  const id=spectator?query.get('torneio'):t.share?.id;
+  const id=spectator?query.get('torneio'):t.share?.creating?null:t.share?.id;
   if(id===watching && unsubscribe)return;
   unsubscribe?.();unsubscribe=null;watching=id;
   if(spectator)unavailable('A carregar o torneio…');
@@ -729,6 +752,7 @@ function watch() {
   }
   if(spectator)Live.role().then(role=>{editorRole=role==='owner'?'owner':null;if(loaded)render();}).catch(()=>{});
   else if(!t.share.pending)baseline.set(id,Sharing.snapshot(t));
+  else if(t.share.base)baseline.set(id,t.share.base);
   unsubscribe=Live.watch(id,doc=>receive(id,doc),status=>{
     connection=status;refreshStatus();
     if(spectator && !loaded && ['error','offline'].includes(status))unavailable('Sem ligação ao torneio. A tentar novamente…');
@@ -753,50 +777,81 @@ function mergeChanges(base,mine,remote) {
   try{Sharing.restore(result);}catch{return null;}
   return result;
 }
+function sameData(a,b){
+  if(!a || !b)return false;
+  const content=doc=>JSON.stringify({...Sharing.snapshot(Sharing.restore(doc)),revision:0,updated:0});
+  return content(a)===content(b);
+}
+function retryLater(id){
+  const attempt=retryCounts.get(id)||0;
+  retryCounts.set(id,attempt+1);
+  clearTimeout(retryTimers.get(id));
+  retryTimers.set(id,setTimeout(()=>{
+    retryTimers.delete(id);
+    const item=findItem(id);
+    if(item?.share?.pending)pushLive(item);
+  },Math.min(30000,1500*2**Math.min(attempt,5))));
+}
 async function pushLive(item) {
   const id=item.share?.id;
-  if(!id || !Live.configured || flights.has(id))return;
+  if(!id || !Live.configured || flights.has(id) || (hosted && editorRole!=='owner'))return;
+  clearTimeout(retryTimers.get(id));retryTimers.delete(id);
   flights.set(id,true);
+  let merges=0;
   try {
     while((item=findItem(id))?.share?.pending) {
       const previous=item.revision||0;
-      const snapshot=Sharing.snapshot(item);
+      const creating=item.share.creating===true;
+      // Repetir o último pedido se a ligação caiu antes de chegar a confirmação.
+      const snapshot=item.share.sent||Sharing.snapshot(item);
       snapshot.revision=previous+1;
-      const version=item.updated;
+      if(!spectator){item.share.sent=snapshot;store();}
+      const version=snapshot.updated;
       try {
-        await Live.save(id,snapshot,previous);
+        if(creating)await Live.publish(id,snapshot);
+        else await Live.save(id,snapshot,previous);
       } catch(err) {
         if(!err.conflict)throw err;
         const latest=await Live.read(id),local=findItem(id);
         if(!local)return;
-        const combined=mergeChanges(baseline.get(id),Sharing.snapshot(local),latest);
-        if(combined) {
-          receive(id,combined,true);
-          baseline.set(id,structuredClone(latest));
-          findItem(id).share.pending=true;
-          continue;
+        if(sameData(snapshot,latest)){
+          snapshot.revision=latest.revision;
+        }else{
+          const combined=mergeChanges(local.share.base||baseline.get(id),Sharing.snapshot(local),latest);
+          if(combined) {
+            receive(id,combined,true,latest);
+            if(++merges>3)throw Error('Outra sessão está a atualizar o torneio. Vou tentar novamente.');
+            continue;
+          }
+          if(!spectator && latest){
+            const backup=JSON.parse(JSON.stringify(local));
+            delete backup.share;
+            backup.privateCopy=true;
+            backup.title=('Cópia local · '+backup.title).slice(0,T.limits.title);
+            tournaments.push(backup);
+          }
+          receive(id,latest,true);
+          toast(latest?'Confirma o resultado online.'+(!spectator?' Guardei a alteração em “Cópia local”.':''):'A partilha foi desativada.');
+          return;
         }
-        if(!spectator){
-          const backup=JSON.parse(JSON.stringify(local));
-          delete backup.share;
-          backup.title=('Cópia local · '+backup.title).slice(0,T.limits.title);
-          tournaments.push(backup);
-        }
-        receive(id,latest,true);
-        toast('Outra pessoa alterou este jogo. Confirma o resultado online.'+(!spectator?' Guardei uma cópia local.':''));
-        return;
       }
       const currentItem=findItem(id);if(!currentItem)return;
       baseline.set(id,structuredClone(snapshot));
       currentItem.revision=snapshot.revision;
       currentItem.share.pending=currentItem.updated!==version;
+      delete currentItem.share.creating;
+      delete currentItem.share.sent;
+      if(currentItem.share.pending)currentItem.share.base=snapshot;
+      else delete currentItem.share.base;
+      retryCounts.delete(id);
       store();
+      if(creating && currentItem===t){watch();toast('Torneio online. O link está em Partilhado.');}
     }
   } catch(err) {
     if(spectator){
       if(baseline.get(id))receive(id,baseline.get(id),true);
       try{receive(id,await Live.read(id),true);}catch{}
-    }
+    }else if(!err.permanent)retryLater(id);
     toast((spectator?'Alteração não confirmada. ':'Guardado só localmente. ')+err.message);
   }finally{
     flights.delete(id);
@@ -828,7 +883,11 @@ function login(after=account) {
       editorRole=await Live.role();
       if(editorRole!=='owner'){await Live.logout();return error('Este endereço só tem acesso de leitura. A edição está reservada ao email do organizador.');}
       dialog.close();
-      if(lobby || (spectator && !location.search)){location.replace(location.pathname);return;}
+      if(lobby || (spectator && !directLink)){
+        if(location.search)location.replace(location.pathname+location.hash);
+        else location.reload();
+        return;
+      }
       render();await after();
     }));
 }
@@ -863,7 +922,7 @@ function attach(){
     data.active=i<0?data.list.push(t)-1:i;
     if(i>=0 && !data.list[i].share?.pending)data.list[i]=t;
     localStorage.setItem(KEY,JSON.stringify(data));
-    location.replace(location.pathname);
+    location.replace(location.pathname+location.hash);
   }catch{error('Este navegador não conseguiu guardar o torneio.');}
 }
 function copyURL(){
@@ -872,12 +931,18 @@ function copyURL(){
 }
 function shareSettings(){
   if(!Live.configured){modal('Partilha desativada','<p>Configura o projeto Supabase em cloud-config.js.</p>');return;}
+  if(t.share?.pending){
+    if(!flights.has(t.share.id))pushLive(t);
+    refreshStatus();
+    toast('A confirmar a gravação online…');
+    return;
+  }
   runOnline(async()=>{
     if(!await Live.user())return login(shareSettings);
     editorRole=await Live.role();
     if(editorRole!=='owner')return account();
     const shared=t.share, id=shared?.id||crypto.randomUUID();
-    const link=Live.url(id);
+    const link=Live.url(id,true);
     modal(shared?'Partilhar torneio':'Publicar resultados',`${shared?`<p>Quem abrir o link pode acompanhar os jogos sem conta.</p>
       <div class="line copy"><input id="live-url" readonly aria-label="Link público" value="${esc(link)}">${button('copy','Copiar','btn','share')}</div><small id="copied"></small>
 `:
@@ -892,7 +957,7 @@ function shareSettings(){
         const item=t,doc=Sharing.snapshot(item);
         doc.streams=streams;doc.revision=1;
         await Live.publish(id,doc);
-        item.share={id,streams,pending:false};item.revision=1;
+        delete item.privateCopy;item.share={id,streams,pending:false};item.revision=1;
         baseline.set(id,structuredClone(doc));
         store();watch();render();shareSettings();
       }),{symbol:'share'});
@@ -902,6 +967,7 @@ function unpublish(){
   confirmBox('Desativar a partilha?','O link público deixa de mostrar os resultados. A tua cópia local mantém-se.','Desativar',()=>runOnline(async()=>{
     const item=t,id=item.share.id;
     await Live.unpublish(id);
+    item.privateCopy=true;
     delete item.share;delete item.revision;store();watch();render();toast('Partilha desativada.');
   }),true);
 }
@@ -955,11 +1021,11 @@ function renderLobby() {
 }
 let checking=false;
 async function loadPublicHome() {
-  if(!lobby || checking)return;
+  if(directLink || (!lobby && !spectator) || checking)return;
   checking=true;clearTimeout(publicTimer);
   try {
     const list=await Live.list();
-    if(list.length && !dialog.open && lobby){
+    if(list.length && !dialog.open && !t.share?.pending && (lobby || list[0].id!==watching)){
       query.set('torneio',list[0].id);
       spectator=true;lobby=false;
       tournaments=[T.blank()];current=0;t=tournaments[0];saved=true;
@@ -967,9 +1033,46 @@ async function loadPublicHome() {
     }
     notice='';
   } catch {notice='Não foi possível carregar os torneios. A tentar novamente.';}
-  finally {checking=false;}
-  renderLobby();
-  publicTimer=setTimeout(loadPublicHome,30000);
+  finally {
+    checking=false;
+    publicTimer=setTimeout(loadPublicHome,lobby?10000:45000);
+  }
+  if(lobby)render();
+}
+document.addEventListener('visibilitychange',()=>{
+  if(!document.hidden && hosted && !directLink && (lobby||spectator))loadPublicHome();
+});
+// Um novo dispositivo do organizador começa pela versão pública mais recente.
+// Um rascunho local em preparação, uma cópia privada ou um envio pendente tem prioridade.
+async function resumeOnline(){
+  if(t.share || t.privateCopy || corrupted || (t.players.length && !t.stages.length))return;
+  const local=t;
+  const list=await Live.list();
+  if(local!==t)return;
+  if(list.length){
+    const id=list[0].id;
+    const doc=await Live.read(id);
+    if(local!==t || !doc)return;
+    const next=Sharing.restore(doc);
+    if(local.stages.length){
+      if(!sameData(Sharing.snapshot(local),doc)){
+        // Uma cópia antiga não deve substituir resultados de outro dispositivo.
+        local.privateCopy=true;
+        if(local.title!==next.title || JSON.stringify(local.players)!==JSON.stringify(next.players) ||
+          JSON.stringify(local.order)!==JSON.stringify(next.order)){
+          store();return;
+        }
+        local.title=('Cópia local · '+local.title).slice(0,T.limits.title);
+        current=tournaments.length;
+      }
+    }
+    next.share={id,streams:next.streams,pending:false};delete next.streams;
+    t=tournaments[current]=next;tab='summary';stage=t.stages.length-1;
+    store();
+  }else if(shouldPublish(local)){
+    queuePublication(local);
+    store();
+  }
 }
 window.addEventListener('matchday:logout',()=>{
   if(editorRole!=='owner')return;
@@ -992,12 +1095,13 @@ async function startApp() {
     app.innerHTML='<div class="wrap placeholder">A abrir o Matchday…</div>';
     try{editorRole=await Live.role();}catch{checkSessionAgain=true;}
     if(editorRole!=='owner'){
-      t=T.blank();tab='summary';renderLobby();
+      t=T.blank();tab='summary';render();
       if(query.has('conta') || query.has('registo'))login();
       await loadPublicHome();return;
     }
     lobby=false;
-    if(location.search)history.replaceState(null,'',location.pathname);
+    if(location.search)history.replaceState(history.state,'',location.pathname+location.hash);
+    try{await resumeOnline();}catch{toast('Não foi possível consultar os torneios online. Verifica a ligação.');}
   }
   render();watch();
   for(const item of tournaments)if(item.share?.pending)pushLive(item);

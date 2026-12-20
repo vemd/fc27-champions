@@ -69,7 +69,7 @@
 .lv-best :is(.lv-rank,strong,strong span){color:var(--accent)}
 .lv-best strong{font-size:1.95rem}
 .lv-best b{font-size:1.05rem}
-.lv-help+.lv-scorers,.lv-help+.lv-upcoming,.lv-help+.lv-upcoming+.lv-scorers{margin-top:20px}
+.lv-help~.lv-scorers,.lv-help+.lv-upcoming,.lv-history{margin-top:20px}
 @media(min-width:841px){
   .lv-help~.lv-scorers{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.6fr);gap:32px}
   .lv-help~.lv-scorers ol{margin-top:0}

@@ -10,11 +10,11 @@
   const network = 'Não foi possível contactar o Supabase. Verifica a ligação e tenta novamente.';
   let loading, writer, reader, sequence = 0;
 
-  function url(id) {
+  function url(id, live = false) {
     try {
       const link = new URL(siteURL || location.href);
       if (!/^https?:$/.test(link.protocol) || link.username || link.password || !uuid.test(id)) return '';
-      link.hash = '';
+      link.hash = live ? '#live' : '';
       link.search = '';
       link.searchParams.set('torneio', id);
       return link.href;
@@ -94,10 +94,10 @@
 
   function checked({ data, error, status }) {
     if (!error) return data;
-    if (status === 401) throw new Error('Verifica a chave pública e volta a iniciar sessão.');
-    if (status === 403 || error.code === '42501') throw new Error('Esta conta não tem autorização para esta ação. Verifica as permissões com o organizador.');
-    if (error.code === '22023') throw new Error('A revisão do torneio é inválida.');
-    if (status >= 400 && status < 500) throw new Error('Pedido recusado. Verifica se o projeto tem a versão atual de supabase.sql.');
+    if (status === 401 || status===403 || error.code==='42501')
+      throw Object.assign(new Error('Volta a entrar com a conta do organizador.'),{permanent:true});
+    if (status >= 400 && status < 500 && ![408,429].includes(status))
+      throw Object.assign(new Error('O servidor recusou a alteração. A cópia local foi mantida.'),{permanent:true});
     throw new Error(network);
   }
 
@@ -116,7 +116,14 @@
     const request = writes.then(async () => {
       const db = await client();
       if (expected === null) {
-        checked(await db.from(table).upsert(row, { onConflict: 'id' }));
+        if (snapshot===null) {
+          checked(await db.from(table).update({snapshot:null}).eq('id',id));
+        } else {
+          // Repetir uma criação depois de uma interrupção não pode sobrescrever um jogo.
+          const result=await db.from(table).insert(row);
+          if(result.error?.code==='23505') throw Object.assign(new Error('O torneio já existe.'),{conflict:true});
+          checked(result);
+        }
         return;
       }
       const saved = checked(await db.rpc('matchday_save', {
@@ -194,7 +201,7 @@
         status('online');
         const snapshot = result.data?.snapshot ?? null;
         const text = JSON.stringify(snapshot);
-        if (text !== previous) { previous = text; onData(snapshot); }
+        if (text !== previous) { onData(snapshot); previous = text; }
       } catch { status('offline'); }
       finally {
         reading = false;
