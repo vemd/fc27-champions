@@ -11,8 +11,74 @@ const Tournament = (() => {
     'Eintracht Frankfurt', 'Stuttgart', 'Wolfsburgo', 'Friburgo', 'Lazio', 'Fiorentina',
     'Bologna', 'Real Sociedad', 'Real Betis', 'Sevilha', 'Valência', 'Celta de Vigo',
     'Ajax', 'PSV', 'Feyenoord', 'Galatasaray', 'Fenerbahçe', 'Beşiktaş', 'Braga', 'Celtic',
-    'Rangers', 'Club Brugge', 'Al Hilal', 'Al Nassr', 'Al Ittihad', 'Al Ahli'
+    'Rangers', 'Club Brugge', 'Al Hilal', 'Al Nassr', 'Al Ittihad', 'Al Ahli',
+    'Inter Miami',
+    // Restantes participantes da fase de liga da Champions 2026/27.
+    'AEK Atenas', 'Bodø/Glimt', 'Como', 'LASK', 'Lens', 'Slovan Bratislava',
+    'Sabah FK', 'Shakhtar Donetsk', 'Slavia Praga', 'Viking FK',
+    'Olympiacos', 'Union Saint-Gilloise', 'Copenhaga', 'Pafos', 'Qarabağ',
+    'Kairat Almaty', 'Estrela Vermelha', 'Dinamo Zagreb', 'Salzburgo', 'Young Boys',
+    'Anderlecht', 'Basel', 'Panathinaikos', 'Sparta Praga', 'Rennes', 'Nice',
+    'Real Mallorca', 'Girona', 'Osasuna', 'Vitória de Guimarães', 'Boavista',
+    'Santos', 'Flamengo', 'Palmeiras', 'Corinthians', 'São Paulo', 'Fluminense',
+    'Botafogo', 'Grêmio', 'Internacional', 'Atlético Mineiro', 'Vasco da Gama', 'Cruzeiro',
+    'Boca Juniors', 'River Plate', 'Peñarol', 'Nacional de Montevideu', 'Colo-Colo',
+    'Club América', 'Monterrey', 'LA Galaxy', 'Los Angeles FC', 'New York City FC',
+    'Al Ain', 'Al Sadd', 'Al Ahly', 'Wydad Casablanca', 'Mamelodi Sundowns',
+    'Petro de Luanda', '1.º de Agosto', 'Sagrada Esperança', 'Vissel Kobe', 'Urawa Red Diamonds'
   ];
+  // As alcunhas ajudam a procurar. Só o nome do catálogo é sugerido.
+  const aliases = {
+    'Real Madrid':['Real Madrid CF','RMA'],
+    Barcelona:['Barça','FC Barcelona'],
+    'Manchester City':['Man City','ManCity','MCFC'],
+    'Manchester United':['Man Utd','Man United','Manchester Utd','MUFC'],
+    'Bayern Munique':['Bayern Munich','Bayern München','FC Bayern'],
+    'Paris Saint-Germain':['PSG','Paris SG'],
+    Inter:['Inter de Milão','Inter Milão','Inter Milan','Internazionale'],
+    'Atlético de Madrid':['Atlético Madrid','Atleti'],
+    'Borussia Dortmund':['BVB'], Juventus:['Juve'], Tottenham:['Spurs'],
+    'AC Milan':['Milan','AC Milão'], Napoli:['Nápoles'],
+    Benfica:['SL Benfica','SLB'], 'Sporting CP':['Sporting Lisboa','SCP'],
+    'FC Porto':['FCP'], Braga:['SC Braga'], 'Athletic Club':['Athletic Bilbao'],
+    Marselha:['Olympique de Marseille','OM'], 'Mónaco':['AS Monaco'],
+    Wolfsburgo:['Wolfsburg'], Friburgo:['Freiburg'], Sevilha:['Sevilla'],
+    PSV:['PSV Eindhoven'], 'Club Brugge':['Club Bruges'],
+    'Al Nassr':['Al Nasr','Cristiano Ronaldo','CR7'],
+    'Inter Miami':['Inter Miami CF','Lionel Messi'],
+    'AEK Atenas':['AEK Athens'], 'Slavia Praga':['Slavia Praha','Slavia Prague'],
+    'Sparta Praga':['Sparta Praha','Sparta Prague'], 'Como':['Como 1907'],
+    Lens:['RC Lens'], 'Viking FK':['Viking Stavanger'], 'Sabah FK':['Sabah Baku'],
+    'Shakhtar Donetsk':['Shakhtar Donetsk FC','Shakhtar Donetsque'],
+    'Bodø/Glimt':['FK Bodo Glimt'], 'Estrela Vermelha':['Crvena Zvezda','Red Star Belgrade'],
+    Copenhaga:['FC Copenhagen','Kobenhavn'], Salzburgo:['RB Salzburg','Red Bull Salzburg'],
+    'Vitória de Guimarães':['Vitória SC'], 'Los Angeles FC':['LAFC'],
+    'Petro de Luanda':['Petro Atlético'], '1.º de Agosto':['Primeiro de Agosto','1 de Agosto','1º de Agosto']
+  };
+  const searchKey = text => text.toLowerCase().normalize('NFKD').replace(/\p{M}/gu,'')
+    .replaceAll('ø','o').replaceAll('ł','l').replace(/[^\p{L}\p{N}]+/gu,' ').trim();
+  const clubIndex = catalog.map(name=>({
+    name, terms:[name,...(aliases[name]||[])].map(text=>{
+      const key=searchKey(text);
+      return {key, tight:key.replaceAll(' ',''), words:key.split(' ')};
+    })
+  }));
+  function suggestClubs(query='') {
+    const key=searchKey(query);
+    if(!key)return catalog.slice();
+    const tight=key.replaceAll(' ',''), parts=key.split(' ');
+    function rank(term) {
+      if(term.tight===tight)return 0;
+      if(term.key.startsWith(key+' '))return 1;
+      if(term.tight.startsWith(tight))return 2;
+      if(parts.every(p=>term.words.some(word=>word.startsWith(p))))return 3;
+      return tight.length>=3 && term.tight.includes(tight)?4:Infinity;
+    }
+    // Em caso de empate, preferir o nome original e depois a ordem do catálogo.
+    return clubIndex.map(({name,terms})=>({
+      name, score:Math.min(...terms.map((term,i)=>rank(term)*2+(i?1:0)))
+    })).filter(item=>Number.isFinite(item.score)).sort((a,b)=>a.score-b.score).map(item=>item.name);
+  }
   const limits = {players:64, name:32, title:48, team:40, clubs:128};
   const stages = {2:'Final',4:'Meias-finais',8:'Quartos de final',16:'Oitavos de final'};
   const key = name => name.trim().toLocaleLowerCase('pt').normalize('NFC');
@@ -261,7 +327,7 @@ const Tournament = (() => {
       return true;
     } catch {return false;}
   }
-  return {catalog,limits,stages,key,unique,blank,cut,pool,stageTitle,standings,scorers,ties,complete,champion,validTeam,
+  return {catalog,suggestClubs,limits,stages,key,unique,blank,cut,pool,stageTitle,standings,scorers,ties,complete,champion,validTeam,
     participants,fixtures,advance,draw,canPlay,liveGames,withScore,valid};
 })();
 if(typeof module!=='undefined' && module.exports) module.exports=Tournament;

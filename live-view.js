@@ -1,4 +1,5 @@
 'use strict';
+const clubSearchAttrs='role="combobox" aria-autocomplete="list" aria-expanded="false" autocomplete="off" spellcheck="false" data-club-search';
 function fieldLabel(n) {
   const owner = n === 1 ? 'Victor' : 'Helmar';
   return `Campo ${n} · PS5 (Play do ${owner})`;
@@ -67,7 +68,7 @@ function LiveView({t,T,button,icon,esc,h2,avatar,phaseBanner,matchDone,canEdit,t
     const score=(m.live||m.score)?.[i];
     const team=canEdit && t.config.mode==='manual'
       ? `<input type="text" data-club="${key}:${i}" aria-label="Equipa de ${name(m,i)}" placeholder="Equipa"
-          maxlength="${T.limits.team}" value="${club(m,i)}" autocomplete="off" spellcheck="false">`
+          maxlength="${T.limits.team}" value="${club(m,i)}" ${clubSearchAttrs}>`
       : `<small>${club(m,i)}</small>`;
     const control=delta=>button(`goal:${key}:${i}:${delta}`,'','lv-goal',delta>0?'add':'remove',
       `aria-label="${delta>0?'Adicionar golo a':'Retirar golo a'} ${name(m,i)}" ${score===0 && delta<0 || score===99 && delta>0?'disabled':''}`);

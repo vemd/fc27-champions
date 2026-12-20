@@ -525,3 +525,22 @@ td:last-child{font-size:1rem}
 .lobby .panel-title{gap:12px;flex-wrap:wrap}
 @media(max-width:590px){.lobby .empty-field img{width:123px;margin-block:12px 4px}.lobby .empty-field h3{font-size:.92rem;margin-bottom:3px}}
 
+
+/* Sugestões de equipas em inscrições, sorteio, Live e resultados. */
+.club-options{
+  position:fixed;z-index:30;padding:4px;overflow-y:auto;overscroll-behavior:contain;
+  border:1px solid #405061;border-radius:12px;background:#131c26;
+  box-shadow:0 12px 32px #0008;scrollbar-width:thin;scrollbar-color:#526374 transparent;
+  text-align:left;white-space:normal;font-size:.88rem;font-weight:550;line-height:1.3
+}
+.club-options [role=option]{
+  min-height:42px;padding:8px 10px;display:flex;align-items:center;gap:10px;
+  color:var(--text);border-radius:8px;overflow-wrap:anywhere;cursor:pointer
+}
+.club-options .icon{color:var(--quiet)}
+.club-options [aria-selected=true],.club-options [role=option]:hover{background:#bcf84a14;color:var(--accent)}
+.club-options :is([aria-selected=true],[role=option]:hover) .icon{color:inherit}
+@media(max-width:700px){
+  input[data-club-search]:not([type=checkbox]){font-size:1rem}
+  .club-options [role=option]{min-height:45px}
+}

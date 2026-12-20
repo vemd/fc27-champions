@@ -229,7 +229,7 @@ function roster(draft) {
       <input id="name" name="name" value="${esc(scratch)}" aria-label="Nome do jogador" placeholder="Nome do jogador" maxlength="${T.limits.name}" required></label>
       <button class="btn primary" type="submit">${icon('add',19)}Adicionar</button></form>`:''}
     ${!n?`<div class="empty"><img src="lineup.svg" alt="" width="240" height="122"><h3>Quem vai jogar?</h3><p>Adiciona pelo menos ${people(min)} para começar.</p></div>`:
-    `<ol class="roster-list">${t.players.map((p,id)=>`<li>${avatar(id)}<div class="name">${esc(p)}${!draft?`<small>${esc(t.clubs[id]||'Equipa por jogo')}</small>`:t.config.mode==='manual'?`<input class="team-name" data-default-club="${id}" placeholder="Equipa (opcional)" maxlength="40" aria-label="Equipa de ${esc(p)}" value="${esc(t.playerTeams?.[id]||'')}">`:''}</div>
+    `<ol class="roster-list">${t.players.map((p,id)=>`<li>${avatar(id)}<div class="name">${esc(p)}${!draft?`<small>${esc(t.clubs[id]||'Equipa por jogo')}</small>`:t.config.mode==='manual'?`<input class="team-name" data-default-club="${id}" placeholder="Equipa (opcional)" maxlength="40" aria-label="Equipa de ${esc(p)}" value="${esc(t.playerTeams?.[id]||'')}" ${clubSearchAttrs}>`:''}</div>
       ${spectator?'':mini('edit:'+id,'Editar '+p,'edit') }${draft?mini('remove:'+id,'Remover '+p,'close','red-hover'):''}</li>`).join('')}</ol>
     ${draft?`<p class="hint">${n<min?(min-n===1?'Falta ':'Faltam ')+people(min-n)+' para começar.':leagueSummary()}</p>`:''}`}
   </section>`;
@@ -327,7 +327,7 @@ function clubSettings() {
   function readClubs(){return area.value.split(/[\n,;]+/).map(c=>c.trim()).filter(Boolean);}
   function sync(){
     $('#pool').hidden=mode.value==='manual';
-    if($('#pool').hidden){$('#club-help').textContent='Deixa a equipa em branco ou indica uma por jogador. Em cada partida podes usar clubes diferentes.';return;}
+    if($('#pool').hidden){$('#club-help').textContent='Escolhe uma sugestão, escreve outra equipa ou deixa em branco. Podes mudar de clube em cada jogo.';return;}
     $('#team-count').textContent=readClubs().length;
     $('#club-help').textContent=mode.value==='fixed'?'Cada jogador recebe um clube diferente e mantém-no até ao fim.':'Antes de cada jogo, os dois adversários recebem clubes diferentes.';
   }
@@ -347,7 +347,7 @@ function draw() {
   const proposal=T.draw(t);
   const q=T.cut(proposal);
   modal('Sorteio do torneio',`<p>${hosted?'Ao iniciar, os nomes, equipas e resultados ficam públicos e atualizam-se em direto.':'Confirma a distribuição antes de começar.'}</p>
-    <div class="draw-list">${proposal.order.map((id,i)=>`<div class="line"><span class="seed">${i+1}</span>${avatar(id)}<b>${esc(t.players[id])}</b>${proposal.config.mode==='manual'?`<input aria-label="Equipa de ${esc(t.players[id])}" class="draw-team" data-default-club="${id}" maxlength="40" placeholder="Equipa" value="${esc(proposal.clubs[id]||'')}">`:`<span>${esc(proposal.clubs[id]||'Por jogo')}</span>`}</div>`).join('')}</div>
+    <div class="draw-list">${proposal.order.map((id,i)=>`<div class="line"><span class="seed">${i+1}</span>${avatar(id)}<b>${esc(t.players[id])}</b>${proposal.config.mode==='manual'?`<input aria-label="Equipa de ${esc(t.players[id])}" class="draw-team" data-default-club="${id}" maxlength="40" placeholder="Equipa" value="${esc(proposal.clubs[id]||'')}" ${clubSearchAttrs}>`:`<span>${esc(proposal.clubs[id]||'Por jogo')}</span>`}</div>`).join('')}</div>
     <div class="summary"><b>${games(proposal.stages[0].length)} na liga · ${people(q)} na fase final</b>
     <p>${formatDescription()} A ordem do sorteio serve de último desempate.</p></div>`,
     hosted?'Iniciar e publicar':'Iniciar torneio',()=>{
@@ -394,7 +394,7 @@ function matchLabel(s,m) {
 }
 function matchSide(m,i,editable=false) {
   const id=i===0?m.home:m.away;
-  return `<div class="side">${sideLabel(i)}${avatar(id)}<b>${esc(t.players[id])}</b>${editable && t.config.mode==='manual'?`<input class="team-name" name="team${i}" aria-label="Equipa de ${esc(t.players[id])}" maxlength="40" placeholder="Equipa" value="${esc(m.teams?.[i]??t.clubs[id])}">`:`<small>${esc(m.teams?.[i]??t.clubs[id])}</small>`}</div>`;
+  return `<div class="side">${sideLabel(i)}${avatar(id)}<b>${esc(t.players[id])}</b>${editable && t.config.mode==='manual'?`<input class="team-name" name="team${i}" aria-label="Equipa de ${esc(t.players[id])}" maxlength="40" placeholder="Equipa" value="${esc(m.teams?.[i]??t.clubs[id])}" ${clubSearchAttrs}>`:`<small>${esc(m.teams?.[i]??t.clubs[id])}</small>`}</div>`;
 }
 function matchCard(s,index) {
   const m=t.stages[s][index],done=matchDone(s,m), available=T.canPlay(t,s,m);
@@ -1176,6 +1176,7 @@ function unpublish(){
 document.addEventListener('change',event=>{
   const input=event.target;
   if(!input.matches('input[data-default-club],input[data-club]') || lobby || t.config.mode!=='manual')return;
+  if(input.value===input.defaultValue)return;
   const value=input.value.trim();
   if(!T.validTeam(value)){
     input.value=input.defaultValue;
