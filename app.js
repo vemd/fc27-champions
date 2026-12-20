@@ -352,10 +352,10 @@ function advance(){
       <div>${sideLabel(1)}<b>${esc(t.players[m.away])}</b></div></div>`).join('')}</div>`,
     'Confirmar jogos',()=>{T.advance(t);persist();navigate('live');},{symbol:'check'});
 }
-function matchDone(s,m) {
+function matchDone(s,m,item=t) {
   if(!m.score)return false;
-  if(!s || (m.round===1 && t.stages[s].some(x=>x.round===2)))return true;
-  return Liga.outcome(t.stages[s],m.tie).complete;
+  if(!s || (m.round===1 && item.stages[s].some(x=>x.round===2)))return true;
+  return Liga.outcome(item.stages[s],m.tie).complete;
 }
 function matchLabel(s,m) {
   if(!s)return 'Jornada '+m.round;
@@ -542,12 +542,13 @@ function setScore(s,index,score,pens,teams=null) {
 }
 
 function library() {
+  const finished=item=>fmt(item.stages.reduce((n,stage,s)=>n+stage.filter(m=>matchDone(s,m,item)).length,0),'jogo concluído','jogos concluídos');
   modal('Os meus torneios',`<div class="line library-actions">${button('new','Novo torneio','btn primary','add') }${button('import','Importar','btn','upload')}</div>
     <h3 class="history-title">Histórico</h3>
     <div class="library-list">${tournaments.map((item,i)=>`<div class="library-item ${i===current?'chosen':''}">
       <button data-action="open:${i}" type="button"><b>${esc(item.title)}</b>
       <small>${i===current?'Aberto · ':''}${status(item)} · ${people(item.players.length)}</small>
-      <small>${item.share?(item.share.pending?'Por enviar':'Online'):item.stages.length?'Cópia local':'Rascunho'}${item.stages.length?' · '+games(item.stages.flat().filter(m=>m.score).length)+' concluídos':''}</small>
+      <small>${item.share?(item.share.pending?'Por enviar':'Online'):item.stages.length?'Cópia local':'Rascunho'}${item.stages.length?' · '+finished(item):''}</small>
       <small>${new Date(item.updated).toLocaleString('pt-PT',{dateStyle:'short',timeStyle:'short'})}</small></button>
       ${mini('export:'+i,'Exportar '+item.title,'export') }
       ${mini('delete:'+i,'Apagar '+item.title,'trash','red-hover')}
