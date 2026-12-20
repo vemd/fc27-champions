@@ -12,10 +12,7 @@
   }
 
   function autoCut(n) {
-    if (n >= 20) return 16;
-    if (n >= 12) return 8;
-    if (n >= 6) return 4;
-    return 2;
+    return n >= 4 ? 4 : 0;
   }
 
   // Um turno pode terminar na jornada seguinte, mas nunca se sobrepõem

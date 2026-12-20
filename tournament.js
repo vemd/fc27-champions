@@ -18,14 +18,35 @@ const Tournament = (() => {
   const key = name => name.trim().toLocaleLowerCase('pt').normalize('NFC');
   const unique = names => new Set(names.map(key)).size === names.length;
   const blank = (title='FC 27 Champions') => ({
-    version:1, title, updated:Date.now(), players:[],
-    config:{consoles:2, legs:1, cut:0, ko:2, mode:'fixed', clubs:null},
+    version:1, title, updated:Date.now(), players:[], playerTeams:[],
+    config:{consoles:2, legs:2, cut:0, ko:2, mode:'manual', clubs:null},
     order:[], clubs:[], stages:[]
   });
-  const cut = t => t.config.cut || Liga.autoCut(t.players.length);
+  function cut(t) {
+    const n=t.players.length;
+    if(!t.stages?.length && !t.order?.length) return Liga.autoCut(n);
+    if(t.config.cut) return t.config.cut;
+    // Só os sorteios antigos deixavam o número de apurados por definir.
+    return n>=20 ? 16 : n>=12 ? 8 : n>=6 ? 4 : 2;
+  }
   const pool = t => t.config.clubs || catalog.slice(0, Math.max(16, t.players.length));
   const stageTitle = (t,s) => s === 0 ? 'Fase de liga' : stages[cut(t) / 2**(s-1)];
   const standings = t => Liga.table(t.order, t.stages[0]);
+  function scorers(t) {
+    const rows=t.players.map((_,id)=>({id,goals:0,played:0}));
+    t.stages.forEach((matches,s)=>{
+      for(const m of matches) {
+        if(!m.score) continue;
+        const deciding=s && !matches.some(g=>g.tie===m.tie && g.round>m.round);
+        if(deciding && !Liga.outcome(matches,m.tie).complete) continue;
+        rows[m.home].goals+=m.score[0];
+        rows[m.away].goals+=m.score[1];
+        rows[m.home].played++;
+        rows[m.away].played++;
+      }
+    });
+    return rows.sort((a,b)=>b.goals-a.goals);
+  }
   const ties = matches => matches.filter(m=>m.round===1).map(m=>Liga.outcome(matches,m.tie));
   function complete(t,s) {
     const matches=t.stages[s];
@@ -42,12 +63,16 @@ const Tournament = (() => {
   }
   function fixtures(t,s) {
     const ids=participants(t,s);
-    return s===0 ? Liga.league(ids,t.config.legs,t.config.consoles)
-                 : Liga.knockout(ids,t.config.ko,t.config.consoles);
+    const matches=s===0 ? Liga.league(ids,t.config.legs,t.config.consoles)
+                        : Liga.knockout(ids,t.config.ko,t.config.consoles);
+    if(t.config.mode==='manual') {
+      for(const m of matches) m.teams=[t.clubs[m.home]||'',t.clubs[m.away]||''];
+    }
+    return matches;
   }
   function advance(t) {
     const s=t.stages.length;
-    if(!s && (t.order.length<2 || t.order.length!==t.players.length)) return false;
+    if(!s && (t.order.length<4 || t.order.length!==t.players.length)) return false;
     if(s && (!complete(t,s-1) || champion(t)!==null)) return false;
     const matches=fixtures(t,s);
     if(t.config.mode==='random') {
@@ -58,10 +83,15 @@ const Tournament = (() => {
     return true;
   }
   function draw(draft) {
-    if(draft.players.length<2 || (draft.config.mode==='fixed' && pool(draft).length<draft.players.length))
-      throw new Error('Faltam jogadores ou equipas.');
-    const t={...draft, stages:[], order:Liga.shuffle(draft.players.map((_,i)=>i))};
-    t.clubs=t.config.mode==='fixed' ? Liga.shuffle(pool(t)).slice(0,t.order.length) : [];
+    if(draft.players.length<4) throw new Error('São necessários pelo menos 4 jogadores.');
+    if(draft.config.mode==='fixed' && pool(draft).length<draft.players.length)
+      throw new Error('Faltam equipas para o sorteio.');
+    const config={...draft.config,legs:2,ko:2,cut:4};
+    const t={...draft, config, stages:[], order:Liga.shuffle(draft.players.map((_,i)=>i))};
+    if(t.config.mode==='manual') {
+      if(!validDefaults(t)) throw new Error('Verifica os nomes das equipas.');
+      t.clubs=t.players.map((_,id)=>t.playerTeams?.[id]?.trim()||'');
+    } else t.clubs=t.config.mode==='fixed' ? Liga.shuffle(pool(t)).slice(0,t.order.length) : [];
     advance(t);
     return t;
   }
@@ -158,6 +188,16 @@ const Tournament = (() => {
   function validNames(list,max,len) {
     return Array.isArray(list) && list.length<=max && list.every(n=>typeof n==='string' && n.trim() && n.length<=len) && unique(list);
   }
+  // Os nomes das equipas são opcionais e podem repetir-se entre jogadores.
+  function validTeam(name) {
+    return typeof name==='string' && name.length<=limits.team && !/[<>\u0000-\u001f\u007f-\u009f]/u.test(name);
+  }
+  function validTeams(list,n) {
+    return Array.isArray(list) && list.length===n && Array.from(list).every(validTeam);
+  }
+  function validDefaults(t) {
+    return t.playerTeams===undefined || validTeams(t.playerTeams,0) || validTeams(t.playerTeams,t.players.length);
+  }
   function validScore(score) {
     return score===null || (Array.isArray(score) && score.length===2 && score.every(n=>Number.isInteger(n) && n>=0 && n<=99));
   }
@@ -168,13 +208,16 @@ const Tournament = (() => {
       const n=players.length;
       if(t.version!==1 || !validNames([t.title],1,limits.title) || !Number.isFinite(t.updated) ||
          !validNames(players,limits.players,limits.name) || ![c.legs,c.consoles,c.ko].every(k=>[1,2].includes(k)) ||
-         ![0,2,4,8,16].includes(c.cut) || c.cut>n || !['fixed','random'].includes(c.mode) ||
+         ![0,2,4,8,16].includes(c.cut) || c.cut>n || !['manual','fixed','random'].includes(c.mode) ||
          (c.clubs!==null && (!validNames(c.clubs,limits.clubs,limits.team) || c.clubs.length<2)) ||
-         !validNames(clubs,n,limits.team) || !Array.isArray(order) || !Array.isArray(rounds) ||
-         rounds.length>2+Math.log2(cut(t))) return false;
+         !validDefaults(t) || !Array.isArray(clubs) || !Array.isArray(order) || !Array.isArray(rounds)) return false;
       if(!rounds.length) return !clubs.length && !order.length;
-      if(n<2 || order.length!==n || new Set(order).size!==n || !order.every(i=>Number.isInteger(i) && i>=0 && i<n) ||
-         clubs.length!==(c.mode==='fixed'?n:0) || !clubs.every(team=>pool(t).includes(team))) return false;
+      if(rounds.length>1+Math.log2(cut(t))) return false;
+      if(n<2 || order.length!==n || new Set(order).size!==n || !order.every(i=>Number.isInteger(i) && i>=0 && i<n)) return false;
+      if(c.mode==='manual') {
+        if(!validTeams(clubs,n)) return false;
+      } else if(!validNames(clubs,n,limits.team) || clubs.length!==(c.mode==='fixed'?n:0) ||
+                !clubs.every(team=>pool(t).includes(team))) return false;
       for(let s=0;s<rounds.length;s++) {
         if(s && !complete(t,s-1)) return false;
         const matches=rounds[s], expected=fixtures(t,s);
@@ -190,7 +233,11 @@ const Tournament = (() => {
           }
           if(m.live!==undefined && (!validScore(m.live) || !m.live || m.score || !canPlay(t,s,m))) return false;
           if(['round','home','away','console','slot','tie'].some(f=>m[f]!==expected[i][f]) || !validScore(m.score)) return false;
-          if(c.mode==='random' ? (!validNames(m.teams,2,limits.team) || m.teams.length!==2 || !m.teams.every(club=>pool(t).includes(club))) : m.teams!==undefined) return false;
+          if(c.mode==='manual') {
+            if(m.teams!==undefined && !validTeams(m.teams,2)) return false;
+          } else if(c.mode==='random') {
+            if(!validNames(m.teams,2,limits.team) || m.teams.length!==2 || !m.teams.every(club=>pool(t).includes(club))) return false;
+          } else if(m.teams!==undefined) return false;
           if(s===0 && m.pens!==undefined) return false;
           if(s && (!validScore(m.pens) || (m.score && !canPlay(t,s,m)))) return false;
           if(s && m.pens && (m.pens[0]===m.pens[1] || !Liga.outcome(matches,m.tie).needsPens ||
@@ -200,7 +247,7 @@ const Tournament = (() => {
       return true;
     } catch {return false;}
   }
-  return {catalog,limits,stages,key,unique,blank,cut,pool,stageTitle,standings,ties,complete,champion,
+  return {catalog,limits,stages,key,unique,blank,cut,pool,stageTitle,standings,scorers,ties,complete,champion,validTeam,
     participants,fixtures,advance,draw,canPlay,liveGames,withScore,valid};
 })();
 if(typeof module!=='undefined' && module.exports) module.exports=Tournament;

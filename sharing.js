@@ -2,7 +2,7 @@
 // pela ordem do sorteio para manter as mensagens pequenas, mesmo com 64 inscritos.
 const Sharing = (()=>{
   'use strict';
-  const T=Tournament;
+  const T=typeof module!=='undefined' && module.exports ? require('./tournament.js') : Tournament;
   const validId=id=>typeof id==='string' && /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i.test(id);
   function validStream(value) {
     if(!value)return value==='';
@@ -15,11 +15,15 @@ const Sharing = (()=>{
   function snapshot(t) {
     const {title,players,config,clubs,order,updated}=t;
     const {consoles,legs,ko,cut,mode}=config;
-    const pool=T.pool(t);
-    return {version:1,revision:t.revision||0,title,players:[...players],config:{consoles,legs,ko,cut,mode,clubs:[...pool]},clubs:[...clubs],order:[...order],updated,
-      streams:t.share?.streams||t.streams||[],
+    const pool=mode==='manual' ? null : [...T.pool(t)];
+    function teams(m) {
+      if(mode==='manual') return m.teams ?? [clubs[m.home],clubs[m.away]];
+      return (m.teams||[]).map(name=>pool.indexOf(name));
+    }
+    return {version:1,revision:t.revision||0,title,players:[...players],config:{consoles,legs,ko,cut,mode,clubs:pool},clubs:[...clubs],order:[...order],updated,
+      streams:[...(t.share?.streams||t.streams||[])],
       results:t.stages.map(stage=>stage.map(m=>[
-        m.score?.slice()||null, m.pens?.slice()||null, m.live?.slice()||null, m.finishedAt||null, m.field||null, ...(m.teams||[]).map(name=>pool.indexOf(name))
+        m.score?.slice()||null, m.pens?.slice()||null, m.live?.slice()||null, m.finishedAt??null, m.field??null, ...teams(m)
       ]))};
   }
   function restore(data) {
@@ -28,19 +32,32 @@ const Sharing = (()=>{
     if(!Array.isArray(streams) || streams.length>2 || !streams.every(validStream))throw Error('Transmissão inválida');
     if(!Array.isArray(order) || order.length>64 || !T.valid({...T.blank(title),title,players,config,updated}))throw Error('Formato inválido');
     const t={version:1,revision:data.revision||0,title,players,config,clubs,order,updated,stages:[],streams};
+    if(config.mode==='manual') t.playerTeams=[...clubs];
     for(const rows of data.results) {
       const s=t.stages.length;
       if((s && !T.complete(t,s-1)) || s>1+Math.log2(T.cut(t)))throw Error('Sequência inválida');
       const matches=T.fixtures(t,s);
-      if(rows.length!==matches.length)throw Error('Calendário inválido');
+      if(!Array.isArray(rows) || rows.length!==matches.length)throw Error('Calendário inválido');
       matches.forEach((m,i)=>{
-        const [score,pens,live,finishedAt,field,a,b]=rows[i];
+        const row=rows[i];
+        if(!Array.isArray(row))throw Error('Jogo inválido');
+        // As versões anteriores não registavam o campo nem a hora de fim.
+        const indexed=config.mode==='random';
+        const columns=row.length-(indexed?2:0);
+        const [score,pens,live,finishedAt,field]=row;
         m.score=score?.slice()||null;
         if(s)m.pens=pens?.slice()||null;
         if(live)m.live=live.slice();
-        if(finishedAt)m.finishedAt=finishedAt;
-        if(field)m.field=field;
-        if(config.mode==='random')m.teams=[config.clubs[a],config.clubs[b]];
+        if(columns>=4 && finishedAt!=null)m.finishedAt=finishedAt;
+        if(columns>=5 && field!=null)m.field=field;
+        if(indexed) {
+          const indexes=row.slice(-2);
+          if(columns<3 || columns>5 || !indexes.every(Number.isInteger))throw Error('Equipa inválida');
+          m.teams=indexes.map(index=>config.clubs[index]);
+        } else if(config.mode==='manual') {
+          if(row.length===7) m.teams=row.slice(5);
+          else if(row.length!==5)throw Error('Equipas inválidas');
+        }
       });
       t.stages.push(matches);
     }

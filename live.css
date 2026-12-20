@@ -11,9 +11,10 @@
 .lv-pitch{flex:1;display:grid;align-content:center;grid-template-columns:minmax(0,1fr) 24px minmax(0,1fr);gap:8px 0;width:min(100%,570px);margin:auto}
 .lv-pitch>div{grid-column:1}
 .lv-pitch>span~div{grid-column:3}
-.lv-pitch>.side{grid-row:1}
+.lv-pitch>.side{grid-row:1;min-width:0}
 .lv-pitch>.side b{font-size:1.125rem}
 .lv-pitch>.side .avatar{height:48px;width:48px;font-size:1rem}
+.lv-pitch input[data-club]{margin-top:4px;max-width:190px;min-height:38px;padding:6px 9px;text-align:center;font-size:.875rem}
 .lv-score{grid-row:2;font:700 clamp(3.5rem,5vw,4.5rem)/1.05 Barlow,sans-serif}
 .lv-pitch>span{grid-area:2/2;align-self:center;font:700 1.5rem/1 Barlow,sans-serif;color:var(--quiet)}
 .lv-adjust{grid-row:3;display:flex;align-items:center;justify-content:center;gap:10px}
@@ -55,15 +56,36 @@
 .lv-leaders li:last-child{padding-bottom:0}
 .lv-leaders li>span:first-child{color:var(--quiet);min-width:16px}
 .lv-leaders strong{margin-left:auto;white-space:nowrap}
+.lv-scorers .hint{margin:10px 0 5px}
+.lv-scorers ol{list-style:none;max-height:335px;overflow:auto;scrollbar-width:thin;padding:0;margin:16px 0 0;font-variant-numeric:tabular-nums}
+.lv-scorers ol:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+.lv-scorers li{display:grid;grid-template-columns:31px auto minmax(0,1fr) 85px;align-items:center;gap:10px;border-top:1px solid var(--subtle);padding:11px 10px;font-size:.94rem;overflow-wrap:anywhere}
+.lv-scorers li:first-child{border-top:0}
+.lv-rank{color:var(--quiet);font-weight:600;font-size:.875rem}
+.lv-scorers strong{text-align:right;font:700 1.55rem/1 Barlow,sans-serif}
+.lv-scorers strong span{font:550 .82rem/1 Inter,sans-serif;color:var(--quiet)}
+.lv-best{background:linear-gradient(105deg,#bcf84a14,#bcf84a05);box-shadow:inset 3px 0 var(--accent)}
+.lv-best+.lv-best{border-color:#bcf84a1f}
+.lv-best :is(.lv-rank,strong,strong span){color:var(--accent)}
+.lv-best strong{font-size:1.95rem}
+.lv-best b{font-size:1.05rem}
+.lv-help+.lv-scorers{margin-top:20px}
+@media(min-width:841px){
+  .lv-help+.lv-scorers{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.6fr);gap:32px}
+  .lv-help+.lv-scorers ol{margin-top:0}
+}
 @media(max-width:840px){
   .lv-progress,.lv-title{margin-bottom:14px}
   .lv-summary,.lv-column{gap:14px}
+  .lv-pitch input[data-club]{font-size:1rem;min-height:40px}
   .lv-goal{width:44px}
   .lv-info,.lv-info small,.lv-state{font-size:.77rem}
   .lv-info{gap:6px}
 }
 @media(max-width:700px){
   .lv-summary{grid-template-columns:minmax(0,1fr)}
+  .lv-summary>.lv-column{display:contents}
+  .lv-summary .lv-scorers{grid-row:2}
   .lv-list .text-link,.lv-progress .text-link{font-size:.81rem}
   .lv-progress>.line{font-size:.81rem}
   .lv-label{margin-block:12px}
@@ -75,6 +97,10 @@
 }
 @media(max-width:530px){
   .lv-title .btn{width:100%}
+  .lv-scorers li{grid-template-columns:25px auto minmax(0,1fr) 65px;gap:7px;padding:11px 6px 11px 9px}
+  .lv-scorers .avatar{height:30px;width:30px}
+  .lv-scorers strong span{display:block;margin:4px 0 0;font-size:.78rem}
+  .lv-best b{font-size:1rem}
 }
 @media(max-width:400px){
   .lv-board footer{gap:8px;flex-direction:column-reverse}

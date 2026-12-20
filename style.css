@@ -467,3 +467,14 @@ td:last-child{font-size:1rem}
 @media(max-width:369px){.tools .folder{font-size:0;gap:0;padding:0 9px}}
 @media(max-height:860px) and (min-width:920px){.lv-label{margin-block:12px}.lv-board{padding-block:17px}.lv-board footer{margin-top:13px;padding-top:14px}.lv-pitch>.side .avatar{width:37px;height:37px}.lv-score{font-size:3.35rem}}
 
+
+.team-name:not([type=checkbox]),.draw-team:not([type=checkbox]){font-size:.85rem;padding:7px 10px;line-height:1.4;font-weight:450}
+.name .team-name:not([type=checkbox]){display:block;margin:5px 0 1px;max-width:280px}
+.draw-team:not([type=checkbox]){width:42%;margin-left:auto}
+.side .team-name{text-align:center}
+.lobby .hint{margin:10px 0 22px}
+.lobby .empty-field img{display:block;margin:27px auto 13px}
+.empty-field h3{text-align:center;color:var(--soft);font-weight:540;margin-bottom:18px}
+.lobby .panel-title{gap:12px;flex-wrap:wrap}
+@media(max-width:590px){.lobby .empty-field img{width:123px;margin-block:12px 4px}.lobby .empty-field h3{font-size:.92rem;margin-bottom:3px}}
+

@@ -112,15 +112,7 @@
     if (!await user()) return null;
     const db = await client();
     const value = checked(await db.rpc('matchday_role'));
-    return value === 'owner' || value === 'scorer' ? value : null;
-  }
-
-  async function allow(email, grant) {
-    if (typeof grant !== 'boolean') throw new Error('Escolhe se queres dar ou retirar acesso.');
-    const db = await client();
-    const ok = checked(await db.rpc('matchday_allow', { p_email: email.trim(), p_allow: grant }));
-    if (!ok) throw new Error('Indica o email de outra conta já registada e confirmada.');
-    return true;
+    return value === 'owner' ? value : null;
   }
 
   // O último resultado e uma eventual remoção têm de chegar pela ordem de envio.
@@ -235,7 +227,7 @@
   }
 
   globalThis.Live = Object.freeze({
-    configured, url, read, list, user, login, signup, logout, role, allow, watch, save,
+    configured, url, read, list, user, login, signup, logout, role, watch, save,
     publish: (id, snapshot) => write(id, snapshot),
     unpublish: id => write(id, null)
   });

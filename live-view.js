@@ -5,6 +5,7 @@ function LiveView({t,T,button,icon,esc,h2,avatar,phaseBanner,matchDone,canEdit,t
   if(s<0) return `<section class="panel placeholder">${icon('game',42)}<h2>À espera do sorteio</h2>
     <p>Os jogos aparecem aqui assim que o torneio começar.</p>${button('setup','Preparar torneio','btn primary')}</section>`;
   const matches=t.stages[s];
+  const topScorers=T.scorers(t);
   const pending=matches.filter(m=>!matchDone(s,m));
   const running=pending.filter(m=>m.live);
   const startBoth=canEdit && liveGames.length===2 && liveGames.every(m=>m && !m.score && !m.live);
@@ -12,7 +13,7 @@ function LiveView({t,T,button,icon,esc,h2,avatar,phaseBanner,matchDone,canEdit,t
   const label=(m,stage=s)=>stage===0?'Jornada '+m.round:
     t.stages[stage].some(a=>a.round===2)?m.round+'.ª mão':'Jogo único';
   const name=(m,i)=>esc(t.players[i?m.away:m.home]);
-  const club=(m,i)=>esc(m.teams?.[i] || t.clubs[i?m.away:m.home]);
+  const club=(m,i)=>esc(m.teams?.[i] ?? t.clubs[i?m.away:m.home] ?? '');
   const ps=n=>`<span class="ps ps${n}">${icon('game',18)}Campo ${n} · PS5</span>`;
   function stream(m) {
     const url=(t.streams||t.share?.streams)?.[(m.field||m.console)-1];
@@ -28,9 +29,13 @@ function LiveView({t,T,button,icon,esc,h2,avatar,phaseBanner,matchDone,canEdit,t
   }
   function scorer(m,i,key) {
     const score=(m.live||m.score)?.[i];
+    const team=canEdit && t.config.mode==='manual'
+      ? `<input type="text" data-club="${key}:${i}" aria-label="Equipa de ${name(m,i)}" placeholder="Equipa"
+          maxlength="${T.limits.team}" value="${club(m,i)}" autocomplete="off" spellcheck="false">`
+      : `<small>${club(m,i)}</small>`;
     const control=delta=>button(`goal:${key}:${i}:${delta}`,'','lv-goal',delta>0?'add':'remove',
       `aria-label="${delta>0?'Adicionar golo a':'Retirar golo a'} ${name(m,i)}" ${score===0 && delta<0 || score===99 && delta>0?'disabled':''}`);
-    return `<div class="side">${avatar(i?m.away:m.home)}<b>${name(m,i)}</b><small>${club(m,i)}</small></div>
+    return `<div class="side">${avatar(i?m.away:m.home)}<b>${name(m,i)}</b>${team}</div>
       <div class="lv-score">${score??'–'}</div>
       ${m.live && canEdit?`<div class="lv-adjust">${control(-1)}${control(1)}</div>`:''}`;
   }
@@ -60,19 +65,21 @@ function LiveView({t,T,button,icon,esc,h2,avatar,phaseBanner,matchDone,canEdit,t
     </article>`;
   }
   function live() {
-    if(!pending.length) return recentGames();
+    if(!pending.length) return `<div class="lv-summary">${recentGames()}${scorers()}</div>`;
     return `<div class="panel-title lv-title">${h2('live',liveGames.length===1?'Campo':'Campos')}
       ${button('games','Ver jogos','text-link','calendar')}
       ${startBoth?button('startboth','Iniciar os dois jogos','btn primary','play'):''}</div>
       <section class="grid-matches lv-boards">${Array.from({length:t.config.consoles},(_,i)=>consoleCard(i+1)).join('')}</section>
-      <p class="hint lv-help">${canEdit?'Atualiza os golos de cada campo durante o jogo. ':''}Os resultados parciais não contam para a classificação.</p>`;
+      <p class="hint lv-help">${canEdit?'Atualiza os golos de cada campo durante o jogo. ':''}Os resultados parciais não contam para a classificação.</p>
+      ${scorers()}`;
   }
   function fixture(m,stage=s) {
     const score=m.score||m.live;
+    const field=m.field || (liveGames.indexOf(m)+1) || m.console;
     const subtitle=m.pens?'Penáltis · '+m.pens.join(' – '):m.score && !matchDone(stage,m)?'Aguarda penáltis':
       stage===s && !m.score?aggregate(m):'';
     return `<div class="lv-fixture ${m.live?'lv-on':''}">
-      <div class="lv-info"><span class="ps ps${(m.field||m.console)}">Campo ${(m.field||m.console)}</span>
+      <div class="lv-info"><span class="ps ps${field}">Campo ${field}</span>
       ${m.live?'<span class="lv-state">Em direto</span>':''}
       <small>${m.score?T.stageTitle(t,stage):'Turno '+m.slot} · ${label(m,stage)}</small></div>
       <div class="lv-result">
@@ -97,9 +104,31 @@ function LiveView({t,T,button,icon,esc,h2,avatar,phaseBanner,matchDone,canEdit,t
         <b>${esc(t.players[r.id])}<small>${r.played===1?'1 jogo':r.played+' jogos'}</small></b>
         <strong>${r.pts} pts</strong></li>`).join('')}</ol></section>`;
   }
+  function scorers() {
+    const rows=topScorers;
+    const tied=rows[0].goals>0 && rows[0].goals===rows[1]?.goals;
+    let rank=1;
+    return `<section class="panel lv-scorers">
+      <div>
+        <div class="panel-title">${h2('medal','Melhores marcadores')}</div>
+        <p class="hint">Os golos da liga e das eliminatórias contam para cada jogador, mesmo que mude de equipa.</p>
+        <small>Só jogos terminados. Os desempates por penáltis ficam de fora.</small>
+      </div>
+      <ol role="list" tabindex="0" aria-label="Golos por jogador">${rows.map((row,i)=>{
+        if(i && row.goals!==rows[i-1].goals) rank=i+1;
+        const top=rank===1 && row.goals>0;
+        const games=row.played===1?'1 jogo':row.played+' jogos';
+        return `<li value="${rank}" class="${top?'lv-best':''}">
+          <span class="lv-rank">${row.goals?rank+'.º':'–'}</span>${avatar(row.id)}
+          <div><b>${esc(t.players[row.id])}</b><small>${games}${top && tied?' · Liderança partilhada':''}</small></div>
+          <strong>${row.goals} <span>${row.goals===1?'golo':'golos'}</span></strong>
+        </li>`;
+      }).join('')}</ol>
+    </section>`;
+  }
   function summary() {
     const done=matches.length-pending.length;
-    const goals=t.stages.reduce((acc,stage,j)=>stage.reduce((sum,m)=>sum+(matchDone(j,m)?m.score[0]+m.score[1]:0),acc),0);
+    const goals=topScorers.reduce((sum,row)=>sum+row.goals,0);
     const next=[...new Set([...liveGames,...pending])].filter(m=>m && !m.live).slice(0,4);
     return `<section class="panel lv-progress">
       <div class="panel-title">${h2('grid',phase)}${button('bracket','Eliminatórias','text-link','tree')}</div>
@@ -113,8 +142,8 @@ function LiveView({t,T,button,icon,esc,h2,avatar,phaseBanner,matchDone,canEdit,t
             ${running.length?running.map(m=>fixture(m)).join(''):'<p class="hint">Nenhum jogo a decorrer.</p>'}</section>
           ${next.length?`<section class="panel lv-list">
             <div class="panel-title">${h2('calendar','Próximos jogos')}${button('games','Ver todos','text-link')}</div>
-            ${next.map(m=>fixture(m)).join('')}</section>`:''}</div>`:recentGames()}
-        <div class="lv-column">${pending.length?recentGames():''}${leaders()}</div>
+            ${next.map(m=>fixture(m)).join('')}</section>`:''}${leaders()}</div>`:recentGames()}
+        <div class="lv-column">${scorers()}${pending.length?recentGames():leaders()}</div>
       </div>`;
   }
   return phaseBanner()+(tab==='live'?live():summary());

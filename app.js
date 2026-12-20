@@ -10,7 +10,9 @@ const KEY='matchday.fc27.v1';
 const query=new URLSearchParams(location.search);
 const confirmed=location.hash.includes('access_token=') && location.hash.includes('type=signup');
 if(location.hash.includes('access_token='))history.replaceState(null,'',location.pathname+location.search);
-const spectator=query.has('torneio');
+const hosted=location.protocol==='https:' || (location.protocol==='http:' && !['localhost','127.0.0.1'].includes(location.hostname));
+let spectator=query.has('torneio'), lobby=hosted&&!spectator;
+const guestActions=['account','login','register','logout','online','rules','close','summary','live','games','standings','bracket','setup','refresh'];
 let connection='connecting',loaded=false;
 let editorRole=null, watching='',unsubscribe=null;
 const flights=new Map(), baseline=new Map(), deferred=new Map();
@@ -20,6 +22,9 @@ try {
   if(data) {
     if(!Array.isArray(data.list) || !data.list.every(T.valid) || !Number.isInteger(data.active) || !data.list[data.active]) throw Error('Dados inválidos');
     tournaments=data.list;
+    for(const savedTournament of tournaments)if(!savedTournament.stages.length){
+      Object.assign(savedTournament.config,{legs:2,ko:2,cut:0});
+    }
     current=data.active;
   }
 } catch(err) {saved=false; corrupted=err.name!=='SecurityError';}
@@ -28,7 +33,7 @@ let tab=t.stages.length?'summary':'setup', stage=Math.max(0,t.stages.length-1), 
 let slotPage=0, scratch='', viewed=false;
 const pageSize=12;
 function persist(change=true) {
-  if(spectator && !editorRole)return;
+  if(lobby || (spectator && editorRole!=='owner'))return;
   if(change) t.updated=Math.max(t.updated+1,Date.now());
   tournaments[current]=t;
   if(change && t.share){t.share.pending=true;pushLive(t);}
@@ -81,6 +86,7 @@ function update(message='',focus=false) {
   if(focus)$('#name')?.focus();
 }
 function navigate(next,scroll=true) {
+  if(lobby && !['summary','live','standings','games','bracket'].includes(next))next='summary';
   tab=next;
   dialog.close();
   if(next==='games') {stage=Math.max(0,t.stages.length-1);resetFilters();}
@@ -100,29 +106,32 @@ function header() {
   const shareButton=active?button('share','<span>'+syncLabel()+'</span>','btn share'+(t.share?' enabled':''),t.share?'live':'share','aria-label="Partilhar torneio"'):'';
   topbar.innerHTML=`<div class="wrap bar">
     <button type="button" class="brand" data-action="setup" aria-label="Matchday, torneio"><img src="mark.svg" alt="">MATCHDAY</button>
-    ${spectator?`<div class="line"><div class="watch-status">${watchStatus()}</div>${button('account',editorRole?'Conta':'Entrar','btn folder','person')}</div>`:`<div class="tools"><span class="saving ${saved?'':'warning'}">${icon(saved?'save':'info',18)}${saved?'Guardado localmente':'Sem gravação'}</span>
+    ${lobby || spectator?`<div class="tools">${spectator?`<div class="watch-status">${watchStatus()}</div>`:''}
+      ${button('online','<span>Torneios</span>','text-link public-nav','folder','aria-label="Torneios"')}
+      ${button('account',editorRole?'Conta':'Organizador','btn folder','person')}</div>`:`<div class="tools"><span class="saving ${saved?'':'warning'}">${icon(saved?'save':'info',18)}${saved?'Guardado localmente':'Sem gravação'}</span>
     ${!active && Live.configured?button('online','<span>Torneios públicos</span>','text-link public-nav','live','aria-label="Torneios públicos"'):''}${shareButton}${button('library','Os meus torneios','btn folder','folder')}</div>`}
   </div>`;
   const nav=[['setup','trophy','Torneio'],['summary','grid','Resumo'],['live','live','Live'],['games','calendar','Jogos'],['standings','table','Classificação'],['bracket','tree','Eliminatórias']];
   return `${saved?'':`<div class="alert">O navegador não conseguiu guardar. <button data-action="export">Exportar cópia</button> antes de fechar.</div>`}
     <section class="hero ${active && tab!=='setup'?'small':''}"><div class="wrap">
       <div class="hero-content">
-        <div class="eyebrow"><i></i>${esc(status(t))}</div>
-        <div class="title-line"><h1 class="${t.title.length>22?'long':''}">${esc(t.title)}</h1>${spectator?'':mini('rename','Alterar nome do torneio','edit')}</div>
+        <div class="eyebrow"><i></i>${lobby?'Torneio de futebol virtual':esc(status(t))}</div>
+        <div class="title-line"><h1 class="${t.title.length>22?'long':''}">${esc(t.title)}</h1>${spectator || lobby?'':mini('rename','Alterar nome do torneio','edit')}</div>
         <div class="metadata">
-          <span>${icon('users',18)}${people(count)}</span>
+          <span>${icon('users',18)}${lobby?'Inscrições em breve':people(count)}</span>
           <span>${icon('game',19)}${fmt(t.config.consoles,'consola','consolas')} PS5</span>
-          <span>${icon('repeat',17)}Todos contra todos</span>
+          <span>${icon('repeat',17)}Liga a duas voltas</span>
         </div>
       </div>
     </div></section>
     <nav aria-label="Torneio"><div class="wrap navigation">
-      ${nav.map(([id,symbol,title])=>button(id,title,'nav-item',symbol,tab===id?'aria-current="page"':'')).join('')}
+      ${(lobby?nav.slice(1):nav).map(([id,symbol,title])=>button(id,title,'nav-item',symbol,tab===id?'aria-current="page"':'')).join('')}
       ${button('rules','<span>Regras</span>','rules','book','aria-label="Regras"')}
     </div></nav>`;
 }
 function render() {
   document.title=t.title+' · Matchday';
+  if(lobby){renderLobby();return;}
   const overview=()=>LiveView({t,T,button,icon,esc,h2,avatar,phaseBanner,matchCard,matchDone,canEdit:canScore(t.stages.length-1),tab,liveGames:T.liveGames(t)});
   app.innerHTML=header()+`<div class="wrap content">${({setup,summary:overview,live:overview,games:schedule,standings,bracket})[tab]()}</div>`;
   const nav=$('.navigation'),active=$('.nav-item[aria-current]');
@@ -141,10 +150,10 @@ function roster(draft) {
     ${draft?`<form id="register" autocomplete="off"><label class="input">${icon('person',19)}
       <input id="name" name="name" value="${esc(scratch)}" aria-label="Nome do jogador" placeholder="Nome do jogador" maxlength="${T.limits.name}" required></label>
       <button class="btn primary" type="submit">${icon('add',19)}Adicionar</button></form>`:''}
-    ${!n?`<div class="empty"><img src="lineup.svg" alt="" width="240" height="122"><h3>Quem vai jogar?</h3><p>Adiciona pelo menos 2 jogadores para começar.</p></div>`:
-    `<ol class="roster-list">${t.players.map((p,id)=>`<li>${avatar(id)}<div class="name">${esc(p)}${!draft?`<small>${esc(t.clubs[id]||'Equipa por jogo')}</small>`:''}</div>
+    ${!n?`<div class="empty"><img src="lineup.svg" alt="" width="240" height="122"><h3>Quem vai jogar?</h3><p>Adiciona pelo menos 4 jogadores para começar.</p></div>`:
+    `<ol class="roster-list">${t.players.map((p,id)=>`<li>${avatar(id)}<div class="name">${esc(p)}${!draft?`<small>${esc(t.clubs[id]||'Equipa por jogo')}</small>`:t.config.mode==='manual'?`<input class="team-name" data-default-club="${id}" placeholder="Equipa (opcional)" maxlength="40" aria-label="Equipa de ${esc(p)}" value="${esc(t.playerTeams?.[id]||'')}">`:''}</div>
       ${spectator?'':mini('edit:'+id,'Editar '+p,'edit') }${draft?mini('remove:'+id,'Remover '+p,'close','red-hover'):''}</li>`).join('')}</ol>
-    ${draft?`<p class="hint">${n===1?'Adiciona mais um jogador para começar.':leagueSummary()}</p>`:''}`}
+    ${draft?`<p class="hint">${n<4?'Faltam '+people(4-n)+' para começar.':leagueSummary()}</p>`:''}`}
   </section>`;
 }
 function leagueSummary(){
@@ -153,22 +162,22 @@ function leagueSummary(){
 }
 function setup() {
   const n=t.players.length,c=t.config,draft=!t.stages.length;
-  const options=[[1,'Jogo único'],[2,'Ida e volta']];
-  const automatic=n>1?'Automático · '+T.cut({...t,config:{...c,cut:0}}):'Automático';
+  const fixed=(symbol,label,value)=>`<div class="setting"><span>${icon(symbol,18)}${label}</span><strong>${value}</strong></div>`;
   const row=(symbol,label,name,opts,read)=>`<div class="setting"><span>${icon(symbol,18)}${label}</span>
     ${draft?select(label,name,c[name],opts):`<strong>${esc(read || opts.find(([k])=>k===c[name])[1])}</strong>`}</div>`;
-  const mode=c.mode==='fixed'?'Sorteio por jogador':'Sorteio por jogo';
+  const mode=c.mode==='manual'?'Escolha manual':c.mode==='fixed'?'Sorteio por jogador':'Sorteio por jogo';
   return `<div class="setup">${roster(draft)}
   <section class="panel config">
     <div class="panel-title">${h2('tune','Formato do torneio')}</div>
     <div class="settings">
       ${row('game','Consolas','consoles',[[1,'1 consola'],[2,'2 consolas']])}
-      ${row('repeat','Fase de liga','legs',options)}
-      ${row('medal','Apuramento','cut',[[0,automatic],...[2,4,8,16].filter(k=>k<=n).map(k=>[k,k+' · '+T.stages[k]])],people(T.cut(t)))}
-      ${row('tree','Eliminatórias','ko',options,T.cut(t)===2?'Apenas final':null)}
+      ${fixed('repeat','Todos contra todos','Ida e volta')}
+      ${fixed('medal','Apuramento','4 primeiros')}
+      ${fixed('tree','Meias-finais','Ida e volta')}
+      ${fixed('trophy','Final','Jogo único')}
       <div class="setting"><span>${icon('shirt',18)}Equipas</span>${draft?button('clubs',mode+icon('down',16),'edit-clubs'):`<strong>${mode}</strong>`}</div>
     </div>
-    ${draft?button('draw','Sortear e iniciar torneio','btn primary big','shuffle',n<2?'aria-disabled="true"':''):
+    ${draft?button('draw','Sortear e iniciar torneio','btn primary big','shuffle',n<4?'aria-disabled="true"':''):
       `<p class="hint">${leagueSummary()}</p>${button('games','Ver jogos','btn primary big','calendar')}
        ${!spectator && !t.share && !t.stages[0].some(m=>m.score||m.live)?button('unlock','Voltar às inscrições','text-link center'):''}`}
   </section></div>`;
@@ -178,6 +187,8 @@ function addNames(names) {
   if(names.some(n=>n.length>T.limits.name))return 'Usa até 32 caracteres por nome.';
   if(names.length+t.players.length>T.limits.players)return 'Podes inscrever até 64 jogadores.';
   if(!T.unique([...t.players,...names]))return 'Há nomes repetidos. Usa um nome diferente por jogador.';
+  if(!t.playerTeams?.length)t.playerTeams=t.players.map(()=>'');
+  t.playerTeams.push(...names.map(()=>''));
   t.players.push(...names);
   scratch='';
   update('',true);
@@ -204,14 +215,15 @@ function batch() {
 }
 function clubSettings() {
   const base=T.pool(t);
-  modal('Sorteio de equipas',`<label class="stack">Atribuição
-     ${select('Atribuição','mode',t.config.mode,[['fixed','Uma equipa por jogador'],['random','Novas equipas a cada jogo']])}</label>
+  modal('Escolha de equipas',`<label class="stack">Atribuição
+     ${select('Atribuição','mode',t.config.mode,[['manual','Preencher à mão em cada jogo'],['fixed','Uma equipa por jogador'],['random','Novas equipas a cada jogo']])}</label>
      <p id="club-help" class="hint"></p>
-     <div class="line club-head"><strong>Equipas no sorteio</strong><span class="count" id="team-count"></span></div>
+     <div id="pool"><div class="line club-head"><strong>Equipas no sorteio</strong><span class="count" id="team-count"></span></div>
      <div class="line slim"><button type="button" class="text-link" id="default-clubs">Sugestões</button><button type="button" class="text-link" id="all-clubs">Todas</button><button type="button" class="text-link" id="clear-clubs">Limpar</button></div>
      <textarea name="teams" rows="8" spellcheck="false" aria-label="Equipas no sorteio">${esc(base.join('\n'))}</textarea>
-     <p class="hint">Podes trocar, adicionar ou remover clubes. Escreve um por linha, tal como aparecem na tua PS5.</p>`,'Guardar',data=>{
+     <p class="hint">Podes trocar, adicionar ou remover clubes. Escreve um por linha, tal como aparecem na tua PS5.</p></div>`,'Guardar',data=>{
      const list=readClubs(), mode=data.get('mode');
+     if(mode==='manual'){t.config.mode=mode;update();return;}
      if(list.length<2 || list.length>T.limits.clubs)return error('Escolhe entre 2 e 128 equipas.');
      if(!T.unique(list) || list.some(s=>s.length>T.limits.team))return error('Usa nomes diferentes, com até 40 caracteres.');
      t.config.mode=mode;
@@ -222,6 +234,8 @@ function clubSettings() {
   let auto=!t.config.clubs;
   function readClubs(){return area.value.split(/[\n,;]+/).map(c=>c.trim()).filter(Boolean);}
   function sync(){
+    $('#pool').hidden=mode.value==='manual';
+    if($('#pool').hidden){$('#club-help').textContent='Deixa a equipa em branco ou indica uma por jogador. Em cada partida podes usar clubes diferentes.';return;}
     $('#team-count').textContent=readClubs().length;
     $('#club-help').textContent=mode.value==='fixed'?'Cada jogador recebe um clube diferente e mantém-no até ao fim.':'Antes de cada jogo, os dois adversários recebem clubes diferentes.';
   }
@@ -233,7 +247,7 @@ function clubSettings() {
   sync();
 }
 function draw() {
-  if(t.players.length<2){toast('Adiciona pelo menos 2 jogadores.');$('#name').focus();return;}
+  if(t.players.length<4){toast('Adiciona pelo menos 4 jogadores.');$('#name').focus();return;}
   if(scratch.trim()) {toast('Adiciona ou apaga o nome no campo de inscrição.');$('#name').focus();return;}
   if(t.config.mode==='fixed' && T.pool(t).length<t.players.length){
     clubSettings();error('Faltam equipas. Inclui pelo menos uma por jogador.');return;
@@ -241,10 +255,17 @@ function draw() {
   const proposal=T.draw(t);
   const q=T.cut(t);
   modal('Sorteio do torneio',`<p>Confirma a distribuição antes de começar.</p>
-    <div class="draw-list">${proposal.order.map((id,i)=>`<div class="line"><span class="seed">${i+1}</span>${avatar(id)}<b>${esc(t.players[id])}</b><span>${esc(proposal.clubs[id]||'Por jogo')}</span></div>`).join('')}</div>
+    <div class="draw-list">${proposal.order.map((id,i)=>`<div class="line"><span class="seed">${i+1}</span>${avatar(id)}<b>${esc(t.players[id])}</b>${proposal.config.mode==='manual'?`<input aria-label="Equipa de ${esc(t.players[id])}" class="draw-team" data-default-club="${id}" maxlength="40" placeholder="Equipa" value="${esc(proposal.clubs[id]||'')}">`:`<span>${esc(proposal.clubs[id]||'Por jogo')}</span>`}</div>`).join('')}</div>
     <div class="summary"><b>${games(proposal.stages[0].length)} na liga · ${people(q)} na fase final</b>
-    <p>${T.stages[q]}${q>2 && t.config.ko===2?' a duas mãos':' a jogo único'}. ${q>2?'Final a jogo único.':''} A ordem do sorteio serve de último desempate.</p></div>`,
-    'Iniciar torneio',()=>{t=proposal;persist();navigate('live');toast('Sorteio confirmado. Bom torneio!');},
+    <p>Meias-finais a duas mãos, 1.º × 4.º e 2.º × 3.º. Final a jogo único. A ordem do sorteio serve de último desempate.</p></div>`,
+    'Iniciar torneio',()=>{
+      if(proposal.config.mode==='manual'){
+        proposal.clubs=t.players.map((_,i)=>t.playerTeams?.[i]||'');
+        for(const m of proposal.stages[0])m.teams=[proposal.clubs[m.home],proposal.clubs[m.away]];
+      }
+      t=proposal;persist();navigate('live');toast('Sorteio confirmado. Bom torneio!');
+      if(hosted && editorRole==='owner')shareSettings();
+    },
     {left:button('draw','Voltar a sortear','btn quiet','shuffle'),symbol:'play'});
 }
 
@@ -276,9 +297,9 @@ function matchLabel(s,m) {
   if(!s)return 'Jornada '+m.round;
   return t.stages[s].some(g=>g.round===2)?m.round+'.ª mão':'Jogo único';
 }
-function matchSide(m,i) {
+function matchSide(m,i,editable=false) {
   const id=i===0?m.home:m.away;
-  return `<div class="side">${avatar(id)}<b>${esc(t.players[id])}</b><small>${esc(m.teams?.[i]||t.clubs[id])}</small></div>`;
+  return `<div class="side">${avatar(id)}<b>${esc(t.players[id])}</b>${editable && t.config.mode==='manual'?`<input class="team-name" name="team${i}" aria-label="Equipa de ${esc(t.players[id])}" maxlength="40" placeholder="Equipa" value="${esc(m.teams?.[i]??t.clubs[id])}">`:`<small>${esc(m.teams?.[i]??t.clubs[id])}</small>`}</div>`;
 }
 function matchCard(s,index) {
   const m=t.stages[s][index],done=matchDone(s,m), available=T.canPlay(t,s,m);
@@ -396,7 +417,7 @@ function scoreModal(s,index) {
     </div>`).join('')}</div>`;
   }
   modal(m.score?'Editar resultado':'Registar resultado',`<p class="context">${T.stageTitle(t,s)} · ${matchLabel(s,m)} · Campo ${(m.field||m.console)}</p>
-    <div class="versus">${matchSide(m,0)}<div class="score">VS</div>${matchSide(m,1)}</div>
+    <div class="versus">${matchSide(m,0,true)}<div class="score">VS</div>${matchSide(m,1,true)}</div>
     ${inputs('g',m.score||m.live)}
     ${!m.score?`<div class="live-controls">${button('partial:'+s+':'+index,m.live?'Guardar marcador parcial':'Guardar como parcial','text-link','live')}
        ${m.live?button('stoplive:'+s+':'+index,'Limpar parcial','text-link','close'):''}</div>`:''}
@@ -408,7 +429,9 @@ function scoreModal(s,index) {
       const score=[+data.get('g0'),+data.get('g1')];
       const pens=deciding && !$('#pens').hidden?[+data.get('p0'),+data.get('p1')]:null;
       if(pens && pens[0]===pens[1])return error('O desempate tem de ter um vencedor.');
-      setScore(s,index,score,pens);
+      const teams=t.config.mode==='manual'?[data.get('team0').trim(),data.get('team1').trim()]:null;
+      if(teams && !teams.every(T.validTeam))return error('Verifica os nomes das equipas.');
+      setScore(s,index,score,pens,teams);
     },{symbol:'check'});
   const form=$('#modal-form');form.dataset.scoreGame=s+':'+index;
   function sync() {
@@ -429,8 +452,9 @@ function scoreModal(s,index) {
   form.querySelectorAll('input').forEach(input=>input.onfocus=()=>input.select());
   form.elements.g0.select();sync();
 }
-function setScore(s,index,score,pens) {
+function setScore(s,index,score,pens,teams=null) {
   const before=t, next=T.withScore(t,s,index,score,pens);
+  if(teams)next.stages[s][index].teams=teams;
   const match=t.stages[s][index];
   const other=t.stages[s].findIndex(m=>m.tie===match.tie && m.round===2);
   const lostStage=next.stages.length<t.stages.length;
@@ -470,7 +494,7 @@ function newTournament() {
     const name=data.get('title').trim();
     if(!name)return error('Escreve o nome do torneio.');
     const next=T.blank(name);
-    if(data.has('repeat')) {next.players=t.players.slice();next.config={...t.config};}
+    if(data.has('repeat')) {next.players=t.players.slice();next.playerTeams=t.playerTeams?.slice()||[];next.config={...t.config};}
     tournaments.push(next);switchTo(tournaments.length-1);
   });
   dialog.querySelector('input').select();
@@ -498,17 +522,17 @@ $('#import').onchange=async e=>{
 function rules(){
   modal('Regras do torneio',`<article class="rules-copy">
     <h3>Liga todos contra todos</h3>
-    <p>Cada jogador enfrenta todos os outros uma vez ou, se escolheres ida e volta, duas vezes. Com um número ímpar, há uma folga por jornada. Joguem os dois jogos de cada turno ao mesmo tempo, um em cada PS5.</p>
+    <p>Cada jogador defronta todos os outros duas vezes, uma em casa e outra fora. Os pontos acumulam nas duas voltas. Com um número ímpar, há uma folga por jornada.</p>
     <div class="points"><span><b>3</b> Vitória</span><span><b>1</b> Empate</span><span><b>0</b> Derrota</span></div>
     <p>Em igualdade de pontos contam, por ordem, a diferença de golos, os golos marcados, as vitórias e a ordem do sorteio inicial.</p>
     <h3>Dois campos em simultâneo</h3>
     <p>Na aba Live, inicia os dois jogos juntos. Quando um campo fica livre, entra a próxima dupla disponível. O calendário mostra os turnos previstos. Na aba Live vês quem joga agora.</p>
-    <p>Usa + e − para corrigir os golos. A classificação só muda depois de terminares o jogo. Para mais pessoas atualizarem os resultados, usa Partilhar e depois Gerir anotadores.</p>
+    <p>Usa + e − para corrigir os golos. A classificação só muda depois de terminares o jogo. Só o organizador pode publicar resultados. O melhor marcador é quem marcou mais golos em jogos terminados, somando todos os clubes e fases. Os penáltis de desempate ficam de fora.</p>
     <h3>Quem passa?</h3>
-    <p>Depois de concluída a liga, os melhores passam à fase final. Podes mudar o apuramento antes de começar.</p>
-    <div class="rule-cuts">${[['2 a 5','2 · Final'],['6 a 11','4 · Meias-finais'],['12 a 19','8 · Quartos de final'],['20 a 64','16 · Oitavos de final']].map(([a,b])=>`<div class="line"><span>${a} jogadores</span><b>${b}</b></div>`).join('')}</div>
-    <h3>Eliminatórias</h3>
-    <p>O primeiro joga com o último apurado, o segundo com o penúltimo e assim por diante. Os dois primeiros só se podem encontrar na final.</p>
+    <p>Quando a liga terminar, os quatro primeiros avançam diretamente para as meias-finais.</p>
+    <div class="rule-cuts"><div class="line"><span>Meia-final 1</span><b>1.º contra 4.º</b></div><div class="line"><span>Meia-final 2</span><b>2.º contra 3.º</b></div></div>
+    <h3>Meias-finais e final</h3>
+    <p>As meias-finais têm ida e volta. Os dois vencedores disputam a final.</p>
     <p>Vence quem marcar mais golos no total das duas mãos ou no jogo único. Se houver empate, inclui o prolongamento e regista os penáltis à parte. A final é sempre a jogo único.</p>
     </article>`,'Entendi',()=>dialog.close(),{left:'<span></span>'});
 }
@@ -521,7 +545,7 @@ document.addEventListener('submit',e=>{
 });
 app.addEventListener('change',e=>{
   const {name,value,checked}=e.target;
-  if(['consoles','legs','cut','ko'].includes(name) && !t.stages.length){
+  if(name==='consoles' && !t.stages.length && !spectator && !lobby){
     t.config[name]=+value;persist();render();
   }else if(name==='stage'){stage=+value;resetFilters();render();}
   else if(name==='filter'){playerFilter=+value;viewed=false;render();}
@@ -532,7 +556,8 @@ document.addEventListener('click',e=>{
   const button=e.target.closest('button[data-action]');
   if(!button || button.disabled)return;
   const [act,...args]=button.dataset.action.split(':');
-  if(spectator && !['account','login','register','logout','grant','attach','summary','live','setup','games','standings','bracket','player','rules','close','reset','next','prev','jump'].includes(act) && !(editorRole && (act==='startboth' || (['start','goal','score','clear','partial','stoplive'].includes(act) && canScore(+args[0])))))return;
+  if(lobby && !guestActions.includes(act))return;
+  if(spectator && !['account','login','register','logout','online','attach','summary','live','setup','games','standings','bracket','player','rules','close','reset','next','prev','jump'].includes(act) && !(editorRole && (act==='startboth' || (['start','goal','score','clear','partial','stoplive'].includes(act) && canScore(+args[0])))))return;
   const [i,j]=args.map(Number);
   switch(act){
     case 'close':dialog.close();break;
@@ -541,7 +566,7 @@ document.addEventListener('click',e=>{
     case 'edit':editName(i);break;
     case 'remove':
       if(t.stages.length)return;
-      t.players.splice(i,1);if(t.config.cut>t.players.length)t.config.cut=0;
+      t.playerTeams?.splice(i,1);t.players.splice(i,1);if(t.config.cut>t.players.length)t.config.cut=0;
       update('',true);break;
     case 'batch':batch();break;
     case 'clubs':clubSettings();break;
@@ -557,8 +582,8 @@ document.addEventListener('click',e=>{
     case 'account':account();break;
     case 'login':login(false);break;
     case 'register':login(true);break;
-    case 'logout':runOnline(async()=>{await Live.logout();editorRole=null;dialog.close();render();toast('Sessão terminada.');});break;
-    case 'grant':permissions();break;
+    case 'logout':runOnline(async()=>{await Live.logout();editorRole=null;dialog.close();if(hosted)location.replace(location.pathname);else render();});break;
+    case 'refresh':loadPublicHome();break;
     case 'online':publicList();break;
     case 'attach':attach();break;
     case 'share':shareSettings();break;
@@ -586,7 +611,7 @@ document.addEventListener('click',e=>{
 });
 
 function canScore(s) {
-  return !spectator || (!!editorRole && s===t.stages.length-1);
+  return !lobby && (!spectator || (editorRole==='owner' && s===t.stages.length-1));
 }
 function liveScore(s,i,action,side,delta) {
   if(!canScore(s) || s!==t.stages.length-1)return;
@@ -626,6 +651,11 @@ function partial(s,index,clear) {
   if(inputs.some(input=>!input.reportValidity()))return;
   const idx=T.liveGames(t).indexOf(m);
   if(idx<0)return error('Este jogo ainda não tem campo disponível. Vê os próximos jogos na aba Live.');
+  if(t.config.mode==='manual') {
+    const teams=[form.elements.team0.value.trim(),form.elements.team1.value.trim()];
+    if(!teams.every(T.validTeam))return error('Verifica os nomes das equipas.');
+    m.teams=teams;
+  }
   m.field=idx+1;
   m.live=inputs.map(input=>Number(input.value));
   update('Marcador parcial atualizado.');
@@ -657,7 +687,7 @@ function receive(id,doc,force=false) {
     deferred.set(id,doc);return;
   }
   if(!doc) {
-    if(spectator)unavailable('O torneio não existe ou deixou de estar partilhado.');
+    if(spectator){unavailable('O torneio não existe ou deixou de estar partilhado.');if(!location.search)setTimeout(()=>location.reload(),1800);}
     if(old){delete old.share;delete old.streams;store();if(!spectator && t===old)render();}
     return;
   }
@@ -695,7 +725,7 @@ function watch() {
     if(spectator)unavailable('Link do torneio inválido ou ligação indisponível.');
     return;
   }
-  if(spectator)Live.role().then(role=>{editorRole=role;if(loaded)render();}).catch(()=>{});
+  if(spectator)Live.role().then(role=>{editorRole=role==='owner'?'owner':null;if(loaded)render();}).catch(()=>{});
   else if(!t.share.pending)baseline.set(id,Sharing.snapshot(t));
   unsubscribe=Live.watch(id,doc=>receive(id,doc),status=>{
     connection=status;refreshStatus();
@@ -787,7 +817,7 @@ function runOnline(fn) {
   }).finally(()=>{if(submit)submit.disabled=false;});
 }
 function login(signup=false,after=account) {
-  modal(signup?'Criar conta':'Iniciar sessão',`<p>Para organizar ou registar resultados, usa uma conta autorizada. Podes acompanhar os jogos sem conta.</p>
+  modal(signup?'Criar conta de organizador':'Acesso do organizador',`<p>Só o email reservado pode editar. Para acompanhar os jogos, basta abrir o link do torneio.</p>
     <label class="stack">Email<input autofocus type="email" name="email" autocomplete="email" required></label>
     <label class="stack">Palavra-passe<input type="password" name="password" required minlength="8" autocomplete="${signup?'new-password':'current-password'}"></label>
     ${signup?'<p class="hint">Usa pelo menos 8 caracteres. Confirma o email e volta a entrar neste dispositivo.</p>':''}`,
@@ -796,7 +826,10 @@ function login(signup=false,after=account) {
       const email=await method(data.get('email'),data.get('password'));
       if(!email) {modal('Confirma o teu email','<p>Verifica a caixa de entrada e a pasta de spam. Depois de confirmares o endereço, volta aqui para entrar.</p>','Iniciar sessão',()=>login(false,after));return;}
       editorRole=await Live.role();
-      dialog.close();render();await after();
+      if(editorRole!=='owner'){await Live.logout();return error('Este endereço só tem acesso de leitura. A edição está reservada ao email do organizador.');}
+      dialog.close();
+      if(lobby || (spectator && !location.search)){location.replace(location.pathname);return;}
+      render();await after();
     }),{left:button(signup?'login':'register',signup?'Já tenho conta':'Criar conta','text-link')});
 }
 function account(){
@@ -804,26 +837,20 @@ function account(){
     const email=await Live.user();
     if(!email)return login();
     editorRole=await Live.role();
-    if(spectator)render();
-    const msg=editorRole==='owner'?'Organizador':editorRole?'Anotador de resultados':'Espectador';
+    if(spectator && loaded)render();
+    const msg=editorRole==='owner'?'Organizador':'Espectador';
     modal('A minha conta',`<h3>${msg}</h3><p>${esc(email)}</p>
-      ${!editorRole?'<p class="hint">Pede ao organizador para autorizar este email. Depois, abre a tua conta novamente.</p>':''}
-      ${editorRole==='owner'?button('grant','Gerir anotadores','btn big','users'):''}
+      ${!editorRole?'<p class="hint">Apenas a conta do organizador pode editar resultados.</p>':''}
+
       ${editorRole==='owner' && spectator?button('attach','Abrir como organizador','btn big','trophy'):''}
       ${editorRole==='owner' && !spectator && t.stages.length?button('share','Partilhar torneio','btn big primary','share'):''}
       ${button('logout','Terminar sessão','btn quiet big')}`);
   });
 }
-function permissions(){
-  modal('Gerir anotadores',`<p>Um anotador pode atualizar marcadores e resultados na fase atual de todos os teus torneios públicos. A pessoa tem de criar uma conta e confirmar o email primeiro.</p>
-    <label class="stack">Email do anotador<input autofocus type="email" required name="email"></label>
-    ${select('Permissão','permission','allow',[['allow','Dar acesso'],['remove','Retirar acesso']])}`,'Confirmar',
-    data=>runOnline(async()=>{const grant=data.get('permission')==='allow';await Live.allow(data.get('email'),grant);dialog.close();toast(grant?'Anotador autorizado.':'Acesso retirado.');}));
-}
 function publicList(){
   runOnline(async()=>{
     const rows=await Live.list();
-    modal('Torneios públicos',`<p class="hint">Acompanha os resultados sem conta. Para atualizar o marcador, entra com uma conta autorizada.</p>
+    modal('Torneios públicos',`<p class="hint">Acompanha os resultados sem conta. Só o organizador pode alterar os resultados.</p>
       <div class="library-list">${rows.map(r=>`<a class="public-item" href="${esc(Live.url(r.id))}">${icon('live',19)}${esc(r.title)}${icon('right',16)}</a>`).join('')||'<p>Ainda não há torneios públicos.</p>'}</div>
       ${button('account','A minha conta','btn big','person')}`);
   });
@@ -834,6 +861,7 @@ function attach(){
     const data=JSON.parse(localStorage.getItem(KEY))||{list:[],active:0};
     const i=data.list.findIndex(x=>x.share?.id===t.share.id);
     data.active=i<0?data.list.push(t)-1:i;
+    if(i>=0 && !data.list[i].share?.pending)data.list[i]=t;
     localStorage.setItem(KEY,JSON.stringify(data));
     location.replace(location.pathname);
   }catch{error('Este navegador não conseguiu guardar o torneio.');}
@@ -852,7 +880,7 @@ function shareSettings(){
     const link=Live.url(id);
     modal(shared?'Partilhar torneio':'Publicar resultados',`${shared?`<p>Quem abrir o link pode acompanhar os jogos sem conta.</p>
       <div class="line copy"><input id="live-url" readonly aria-label="Link público" value="${esc(link)}">${button('copy','Copiar','btn','share')}</div><small id="copied"></small>
-      ${button('grant','Gerir anotadores','btn big','users')}`:
+`:
       '<p>O nome do torneio, os jogadores, os clubes, os links e os resultados ficarão públicos. Usa alcunhas se preferires.</p>'}
       ${Array.from({length:t.config.consoles},(_,i)=>`<label class="stack">Transmissão do Campo ${i+1} (opcional)<input name="url${i}" type="url" maxlength="500" placeholder="Link do YouTube ou Twitch" value="${esc(shared?.streams?.[i]||'')}"></label>`).join('')}
       ${shared?button('unpublish','Desativar partilha','text-link danger-link','close'):''}`,
@@ -878,11 +906,86 @@ function unpublish(){
   }),true);
 }
 
-if(spectator)watch();
-else {
-  render();
-  if(confirmed || query.has('conta')) login();
-  watch();
+
+document.addEventListener('change',event=>{
+  const input=event.target;
+  if(!input.matches('input[data-default-club],input[data-club]') || lobby || t.config.mode!=='manual')return;
+  const value=input.value.trim();
+  if(!T.validTeam(value)){
+    input.value=input.defaultValue;
+    if(dialog.open)error('Verifica o nome da equipa.');else toast('Verifica o nome da equipa.');
+    return;
+  }
+  if(input.hasAttribute('data-default-club')) {
+    if(spectator || t.stages.length)return;
+    const id=Number(input.dataset.defaultClub);
+    if(!t.playerTeams?.length)t.playerTeams=t.players.map(()=>'');
+    t.playerTeams[id]=value;
+    const other=app.querySelector('[data-default-club="'+id+'"]');
+    if(other)other.value=value;
+  }else{
+    const [s,index,side]=input.dataset.club.split(':').map(Number);
+    if(!canScore(s))return;
+    const m=t.stages[s]?.[index];if(!m)return;
+    m.teams??=['',''];m.teams[side]=value;
+  }
+  input.defaultValue=value;
+  persist();refreshStatus();
+});
+document.addEventListener('keydown',e=>{
+  if(e.key==='Enter' && e.target.matches('input[data-club],input[data-default-club]')) {
+    e.preventDefault();e.target.blur();
+  }
+});
+let publicTimer,notice='';
+function renderLobby() {
+  const inline=tab==='live'||tab==='summary';
+  const headline=tab==='games'?'Calendário':tab==='bracket'?'Eliminatórias':tab==='standings'?'Classificação':'À espera do torneio';
+  const message=notice||'Quando o organizador publicar o torneio, os resultados aparecem aqui automaticamente.';
+  app.innerHTML=header()+`<div class="wrap content lobby">
+    <div class="panel-title">${h2(inline?'live':'trophy',headline)}${button('refresh','Atualizar','text-link','repeat')}</div>
+    <p class="hint">${esc(message)}</p>
+    ${inline?`<div class="grid-matches">${[1,2].map(n=>`<section class="panel empty-field">
+      <div class="line"><span class="ps ps${n}">${icon('game',19)}Campo ${n} · PS5</span><small>Livre</small></div>
+      <img src="lineup.svg" alt="" width="184"><h3>Sem jogo em curso</h3>
+    </section>`).join('')}</div>`:
+    `<section class="panel placeholder">${icon(tab==='games'?'calendar':tab==='bracket'?'tree':'table',38)}
+    <h3>O torneio ainda não começou.</h3>${button('summary','Ver resumo','btn')}</section>`}
+  </div>`;
+}
+let checking=false;
+async function loadPublicHome() {
+  if(!lobby || checking)return;
+  checking=true;clearTimeout(publicTimer);
+  try {
+    const list=await Live.list();
+    if(list.length && !dialog.open && lobby){
+      query.set('torneio',list[0].id);
+      spectator=true;lobby=false;
+      tournaments=[T.blank()];current=0;t=tournaments[0];saved=true;
+      watch();return;
+    }
+    notice='';
+  } catch {notice='Não foi possível carregar os torneios. A tentar novamente.';}
+  finally {checking=false;}
+  renderLobby();
+  publicTimer=setTimeout(loadPublicHome,30000);
+}
+async function startApp() {
+  if(spectator){watch();return;}
+  if(hosted){
+    app.innerHTML='<div class="wrap placeholder">A abrir o Matchday…</div>';
+    try{editorRole=await Live.role();}catch{}
+    if(editorRole!=='owner'){
+      t=T.blank();tab='summary';renderLobby();
+      if(confirmed || query.has('conta') || query.has('registo'))login(query.has('registo')&&!confirmed);
+      await loadPublicHome();return;
+    }
+    lobby=false;
+    if(location.search)history.replaceState(null,'',location.pathname);
+  }
+  render();watch();
   for(const item of tournaments)if(item.share?.pending)pushLive(item);
 }
+startApp();
 })();
