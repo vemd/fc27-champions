@@ -377,6 +377,8 @@ td:last-child{font-size:1rem}
   .banner>div{width:calc(100% - 57px)}
   .banner .btn{width:100%}
   .table-scroll,.bracket-scroll{margin-inline:-19px;padding-inline:14px}
+  .rankings .table-scroll{margin-right:0;padding-right:0}
+  .rankings :is(th,td):last-child{min-width:42px}
   th,td{padding:9px 7px;min-width:34px}
   .player-link{gap:7px}
   .player-link .avatar{display:none}
