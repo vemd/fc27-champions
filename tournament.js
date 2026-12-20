@@ -1,0 +1,206 @@
+// Dados do torneio. A ordem do sorteio fica guardada, incluindo o último desempate.
+const Tournament = (() => {
+  'use strict';
+  const catalog = [
+    'Real Madrid', 'Barcelona', 'Manchester City', 'Liverpool', 'Arsenal', 'Bayern Munique',
+    'Paris Saint-Germain', 'Inter', 'Atlético de Madrid', 'Chelsea', 'Borussia Dortmund', 'Juventus',
+    'Manchester United', 'AC Milan', 'Tottenham', 'Napoli', 'Bayer Leverkusen', 'Newcastle',
+    'Aston Villa', 'RB Leipzig', 'Benfica', 'Sporting CP', 'FC Porto', 'Roma',
+    'Atalanta', 'Athletic Club', 'Villarreal', 'Bournemouth', 'Marselha', 'Mónaco', 'Lyon', 'Lille',
+    'Brighton', 'Crystal Palace', 'West Ham', 'Nottingham Forest', 'Everton', 'Fulham',
+    'Eintracht Frankfurt', 'Stuttgart', 'Wolfsburgo', 'Friburgo', 'Lazio', 'Fiorentina',
+    'Bologna', 'Real Sociedad', 'Real Betis', 'Sevilha', 'Valência', 'Celta de Vigo',
+    'Ajax', 'PSV', 'Feyenoord', 'Galatasaray', 'Fenerbahçe', 'Beşiktaş', 'Braga', 'Celtic',
+    'Rangers', 'Club Brugge', 'Al Hilal', 'Al Nassr', 'Al Ittihad', 'Al Ahli'
+  ];
+  const limits = {players:64, name:32, title:48, team:40, clubs:128};
+  const stages = {2:'Final',4:'Meias-finais',8:'Quartos de final',16:'Oitavos de final'};
+  const key = name => name.trim().toLocaleLowerCase('pt').normalize('NFC');
+  const unique = names => new Set(names.map(key)).size === names.length;
+  const blank = (title='FC 27 Champions') => ({
+    version:1, title, updated:Date.now(), players:[],
+    config:{consoles:2, legs:1, cut:0, ko:2, mode:'fixed', clubs:null},
+    order:[], clubs:[], stages:[]
+  });
+  const cut = t => t.config.cut || Liga.autoCut(t.players.length);
+  const pool = t => t.config.clubs || catalog.slice(0, Math.max(16, t.players.length));
+  const stageTitle = (t,s) => s === 0 ? 'Fase de liga' : stages[cut(t) / 2**(s-1)];
+  const standings = t => Liga.table(t.order, t.stages[0]);
+  const ties = matches => matches.filter(m=>m.round===1).map(m=>Liga.outcome(matches,m.tie));
+  function complete(t,s) {
+    const matches=t.stages[s];
+    return !!matches && (s === 0 ? matches.every(m=>m.score) : ties(matches).every(o=>o.complete));
+  }
+  function champion(t) {
+    const s = t.stages.length-1;
+    return s>0 && stageTitle(t,s)==='Final' ? Liga.outcome(t.stages[s],0).winner : null;
+  }
+  function participants(t,s) {
+    if(s===0) return t.order;
+    if(s===1) return Liga.bracket(standings(t).slice(0,cut(t)).map(row=>row.id));
+    return ties(t.stages[s-1]).map(o=>o.winner);
+  }
+  function fixtures(t,s) {
+    const ids=participants(t,s);
+    return s===0 ? Liga.league(ids,t.config.legs,t.config.consoles)
+                 : Liga.knockout(ids,t.config.ko,t.config.consoles);
+  }
+  function advance(t) {
+    const s=t.stages.length;
+    if(!s && (t.order.length<2 || t.order.length!==t.players.length)) return false;
+    if(s && (!complete(t,s-1) || champion(t)!==null)) return false;
+    const matches=fixtures(t,s);
+    if(t.config.mode==='random') {
+      const clubs=pool(t);
+      for(const m of matches) m.teams= Liga.shuffle(clubs).slice(0,2);
+    }
+    t.stages.push(matches);
+    return true;
+  }
+  function draw(draft) {
+    if(draft.players.length<2 || (draft.config.mode==='fixed' && pool(draft).length<draft.players.length))
+      throw new Error('Faltam jogadores ou equipas.');
+    const t={...draft, stages:[], order:Liga.shuffle(draft.players.map((_,i)=>i))};
+    t.clubs=t.config.mode==='fixed' ? Liga.shuffle(pool(t)).slice(0,t.order.length) : [];
+    advance(t);
+    return t;
+  }
+  function canPlay(t,s,m) {
+    return !s || m.round===1 || t.stages[s].some(a=>a.tie===m.tie && a.round===1 && a.score);
+  }
+  // Cada posição representa o campo efetivo. A sugestão não altera a consola
+  // prevista no calendário, nem substitui as referências usadas nos marcadores.
+  function liveGames(t) {
+    const fields=Array(t.config.consoles).fill(null);
+    const s=t.stages.length-1, matches=t.stages[s];
+    if(!matches) return fields;
+    const ready=matches.filter(m=>{
+      if(!canPlay(t,s,m)) return false;
+      if(!m.score) return true;
+      if(!s || matches.some(g=>g.tie===m.tie && g.round>m.round)) return false;
+      return !Liga.outcome(matches,m.tie).complete; // Faltam os penáltis.
+    });
+    if(!ready.length) return fields;
+    const running=ready.filter(m=>m.live);
+    if(fields.length===1) return [running[0]||ready[0]];
+
+    const separate=(a,b)=>a.home!==b.home && a.home!==b.away && a.away!==b.home && a.away!==b.away;
+    const field=m=>(m.field===1 || m.field===2 ? m.field : m.console)-1;
+    // Dentro do mesmo turno, preferir um jogo previsto para o campo livre.
+    function partner(start,free,busy) {
+      let first=null;
+      for(let i=start;i<ready.length;i++) {
+        const m=ready[i];
+        if(first && first.slot!==m.slot) break;
+        if(m.live || !busy.every(g=>separate(g,m))) continue;
+        if(field(m)===free) return m;
+        first ||= m;
+      }
+      return first;
+    }
+    if(running.length) {
+      // Dar prioridade aos campos já confirmados sobre as gravações antigas.
+      running.sort((a,b)=>Number(!!b.field)-Number(!!a.field));
+      for(const m of running) {
+        if(fields.some(g=>g && !separate(g,m))) continue;
+        const preferred=field(m);
+        if(!fields[preferred]) fields[preferred]=m;
+        else if(!m.field && fields.includes(null)) fields[1-preferred]=m;
+      }
+      const free=fields.indexOf(null);
+      if(free>=0) fields[free]=partner(0,free,running);
+      return fields;
+    }
+    // O primeiro jogo pode bloquear dois outros que cabem em simultâneo.
+    for(let i=0;i<ready.length-1;i++) {
+      const first=ready[i], preferred=field(first);
+      const other=partner(i+1,1-preferred,[first]);
+      if(other) {
+        fields[preferred]=first;
+        fields[1-preferred]=other;
+        return fields;
+      }
+    }
+    fields[field(ready[0])]=ready[0];
+    return fields;
+  }
+  // Refaz só as fases dependentes cujo conjunto ou ordem de participantes mudou.
+  function withScore(t,s,index,score,pens=null) {
+    const next={...t,stages:t.stages.slice()};
+    const matches=next.stages[s]=t.stages[s].slice();
+    const m=matches[index]={...matches[index],score};
+    if(!canPlay(t,s,m)) throw new Error('Primeiro regista a primeira mão.');
+    if(!validScore(score) || !validScore(pens) || (pens && (!s || pens[0]===pens[1] ||
+       matches.some(g=>g.tie===m.tie && g.round>m.round) || !Liga.outcome(matches,m.tie).needsPens)))
+      throw new Error('Resultado inválido.');
+    delete m.live;
+    if(!score)delete m.field;
+    if(score)m.finishedAt=m.finishedAt||Date.now();
+    else delete m.finishedAt;
+    if(s) {
+      m.pens=pens;
+      const other=matches.findIndex(a=>a.tie===m.tie && a.round===2);
+      if(m.round===1 && other>=0) {
+        const leg2=matches[other];
+        if(!score) {
+          matches[other]={...leg2,score:null,pens:null};
+          delete matches[other].live;
+          delete matches[other].field;
+          delete matches[other].finishedAt;
+        }
+        else if(!Liga.outcome(matches,m.tie).needsPens) matches[other]={...leg2,pens:null};
+      }
+    }
+    if(t.stages[s+1] && (!complete(next,s) || participants(next,s+1).some((id,i)=>id!==participants(t,s+1)[i])))
+      next.stages.length=s+1;
+    return next;
+  }
+  function validNames(list,max,len) {
+    return Array.isArray(list) && list.length<=max && list.every(n=>typeof n==='string' && n.trim() && n.length<=len) && unique(list);
+  }
+  function validScore(score) {
+    return score===null || (Array.isArray(score) && score.length===2 && score.every(n=>Number.isInteger(n) && n>=0 && n<=99));
+  }
+  // Não confiar no texto, nos participantes ou na sequência de jogos de um ficheiro importado.
+  function valid(t) {
+    try {
+      const {config:c,players,order,clubs,stages:rounds}=t;
+      const n=players.length;
+      if(t.version!==1 || !validNames([t.title],1,limits.title) || !Number.isFinite(t.updated) ||
+         !validNames(players,limits.players,limits.name) || ![c.legs,c.consoles,c.ko].every(k=>[1,2].includes(k)) ||
+         ![0,2,4,8,16].includes(c.cut) || c.cut>n || !['fixed','random'].includes(c.mode) ||
+         (c.clubs!==null && (!validNames(c.clubs,limits.clubs,limits.team) || c.clubs.length<2)) ||
+         !validNames(clubs,n,limits.team) || !Array.isArray(order) || !Array.isArray(rounds) ||
+         rounds.length>2+Math.log2(cut(t))) return false;
+      if(!rounds.length) return !clubs.length && !order.length;
+      if(n<2 || order.length!==n || new Set(order).size!==n || !order.every(i=>Number.isInteger(i) && i>=0 && i<n) ||
+         clubs.length!==(c.mode==='fixed'?n:0) || !clubs.every(team=>pool(t).includes(team))) return false;
+      for(let s=0;s<rounds.length;s++) {
+        if(s && !complete(t,s-1)) return false;
+        const matches=rounds[s], expected=fixtures(t,s);
+        if(!Array.isArray(matches) || matches.length!==expected.length) return false;
+        const fields=new Set(),busy=new Set();
+        for(let i=0;i<matches.length;i++) {
+          const m=matches[i];
+          if(m.finishedAt!==undefined && (!Number.isSafeInteger(m.finishedAt) || m.finishedAt<0))return false;
+          if(m.field!==undefined && (!Number.isInteger(m.field) || m.field<1 || m.field>c.consoles))return false;
+          if(m.live) {
+            if(fields.has(m.field||m.console) || busy.has(m.home) || busy.has(m.away))return false;
+            fields.add(m.field||m.console);busy.add(m.home);busy.add(m.away);
+          }
+          if(m.live!==undefined && (!validScore(m.live) || !m.live || m.score || !canPlay(t,s,m))) return false;
+          if(['round','home','away','console','slot','tie'].some(f=>m[f]!==expected[i][f]) || !validScore(m.score)) return false;
+          if(c.mode==='random' ? (!validNames(m.teams,2,limits.team) || m.teams.length!==2 || !m.teams.every(club=>pool(t).includes(club))) : m.teams!==undefined) return false;
+          if(s===0 && m.pens!==undefined) return false;
+          if(s && (!validScore(m.pens) || (m.score && !canPlay(t,s,m)))) return false;
+          if(s && m.pens && (m.pens[0]===m.pens[1] || !Liga.outcome(matches,m.tie).needsPens ||
+              matches.some(g=>g.tie===m.tie && g.round>m.round))) return false;
+        }
+      }
+      return true;
+    } catch {return false;}
+  }
+  return {catalog,limits,stages,key,unique,blank,cut,pool,stageTitle,standings,ties,complete,champion,
+    participants,fixtures,advance,draw,canPlay,liveGames,withScore,valid};
+})();
+if(typeof module!=='undefined' && module.exports) module.exports=Tournament;

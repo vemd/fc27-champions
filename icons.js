@@ -1,0 +1,40 @@
+// Small, self-contained line icons. All UI controls also have text or accessible labels.
+const symbols = {
+  share:'<circle cx="18" cy="5" r="3"/><circle cx="18" cy="19" r="3"/><circle cx="5" cy="12" r="3"/><path d="m8 11 7-4m-7 6 7 4"/>',
+  live:'<circle cx="12" cy="12" r="2"/><path d="M8 8a6 6 0 0 0 0 8m8-8a6 6 0 0 1 0 8M5 5a10 10 0 0 0 0 14M19 5a10 10 0 0 1 0 14"/>',
+  users:'<circle cx="9" cy="8" r="4"/><path d="M2 21v-2a5 5 0 0 1 5-5h4a5 5 0 0 1 5 5v2M16 4a4 4 0 0 1 0 8m2 3q4 1 4 5v1"/>',
+  person:'<circle cx="12" cy="8" r="4"/><path d="M4 21a7 7 0 0 1 7-7h2a7 7 0 0 1 7 7"/>',
+  add:'<path d="M12 5v14M5 12h14"/>',
+  remove:'<path d="M5 12h14"/>',
+  batch:'<path d="M3 5h15M3 11h10M3 17h7m7-3v8m-4-4h8"/>',
+  edit:'<path d="m4 15-1 6 6-1 12-12a2 2 0 0 0 0-3l-2-2a2 2 0 0 0-3 0L4 15ZM14 5l5 5"/>',
+  trash:'<path d="M3 6h18M9 6V3h6v3M5 6l1 14q0 1 2 1h8q2 0 2-1l1-14m-9 4v7m4-7v7"/>',
+  game:'<path d="M8 5h8q4 0 5 6l1.1 5.5c.7 4.1-2.9 4.1-4.7 1.9L15.3 16H8.7l-2.1 2.4c-1.8 2.2-5.4 2.2-4.7-1.9L3 11q1-6 5-6Z"/><path d="M6 11h4m-2-2v4m7-1h.02M18 10h.02" stroke-width="2.2"/>',
+  trophy:'<path d="M6 3h12v5q0 7-6 7T6 8zM6 5H2q0 7 5 7m11-7h4q0 7-5 7M12 15v6m-5 0h10"/>',
+  table:'<path d="M4 21V10h5v11M9 10V4h6v17m0-8h5v8M2 21h20"/>',
+  grid:'<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/>',
+  tree:'<path d="M2 3h6v6H2M2 15h6v6H2M8 6h7v12H8m7-6h7"/>',
+  book:'<path d="M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14"/>',
+  save:'<path d="M6 19a5 5 0 0 1-1-10 7 7 0 0 1 13.7 0A5 5 0 0 1 18 19Z"/><path d="m9 13 2 2 4-4"/>',
+  folder:'<path d="M2 7V5a2 2 0 0 1 2-2h5l3 3h8a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2ZM2 10h20"/>',
+  down:'<path d="m6 9 6 6 6-6"/>',
+  right:'<path d="m9 6 6 6-6 6"/>',
+  close:'<path d="m6 6 12 12M6 18 18 6"/>',
+  tune:'<path d="M2 6h10m4 0h6M2 12h4m4 0h12M2 18h13m4 0h3"/><circle cx="14" cy="6" r="2"/><circle cx="8" cy="12" r="2"/><circle cx="17" cy="18" r="2"/>',
+  repeat:'<path d="m16 2 4 4-4 4M4 10V9q0-3 3-3h13M8 22l-4-4 4-4m12 0v1q0 3-3 3H4"/>',
+  shield:'<path d="m12 2 8 3v6q0 6-8 11-8-5-8-11V5Z"/><path d="m8.5 12 2.5 2.5 4.5-5"/>',
+  shirt:'<path d="M8 3 2 6l2 6 3-1v10h10V11l3 1 2-6-6-3a4 4 0 0 1-8 0Z"/>',
+  shuffle:'<path d="M3 6h2q3 0 6 5l2 3q2.5 4 5 4h3m-3-3 3 3-3 3M3 18h2q2 0 5-4m3-5q2-3 5-3h3m-3-3 3 3-3 3"/>',
+  check:'<path d="m4 12 5 5L20 6"/>',
+  play:'<path d="M6 4v16l14-8Z" fill="currentColor"/>',
+  info:'<circle cx="12" cy="12" r="9.5"/><path d="M12 11v5m0-9v.5"/>',
+  medal:'<circle cx="12" cy="15.5" r="6"/><path d="M8 11 3 2h6l4 7m-1-2 3-5h6l-5 9"/>',
+  calendar:'<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M7 3v4m10-4v4M3 10h18m-13 4h1m5 0h1m-7 3h1"/>',
+  export:'<path d="M12 3v12m-5-5 5 5 5-5M3 15v5h18v-5"/>',
+  upload:'<path d="M12 15V3m-5 5 5-5 5 5M3 15v5h18v-5"/>',
+  time:'<circle cx="12" cy="12" r="9"/><path d="M12 7v5l4 2"/>',
+  list:'<path d="M8 5h13M8 12h13M8 19h13M3 5h.5M3 12h.5M3 19h.5"/>'
+};
+function icon(name, size=20) {
+  return '<svg class="icon" aria-hidden="true" width="'+size+'" height="'+size+'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round">'+symbols[name]+'</svg>';
+}
