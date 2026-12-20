@@ -282,9 +282,12 @@ function phaseBanner() {
 function advance(){
   const s=t.stages.length;
   if(!T.complete(t,s-1) || T.champion(t)!==null)return;
-  const ids=T.participants(t,s);
-  modal(T.stageTitle(t,s),`<p>${ids.length===2?'Final a jogo único.':t.config.ko===2?'Cada eliminatória terá duas mãos.':'Cada eliminatória terá um jogo.'}</p>
-    <div class="draw-list">${ids.map((id,i)=>i%2?'':`<div class="pair"><b>${esc(t.players[id])}</b><span>vs</span><b>${esc(t.players[ids[i+1]])}</b></div>`).join('')}</div>`,
+  const fixtures=T.fixtures(t,s),twoLegs=fixtures.some(m=>m.round===2);
+  modal(T.stageTitle(t,s),`<p>${fixtures.length===1?'Final a jogo único.':twoLegs?'Na segunda mão, os jogadores trocam de lado.':'Cada eliminatória terá um jogo.'}</p>
+    <div class="draw-list">${fixtures.map(m=>`<div class="pair">
+      <div>${sideLabel(0)}<b>${esc(t.players[m.home])}</b></div>
+      <span>${twoLegs?(m.round===1?'Ida':'Volta'):'VS'}</span>
+      <div>${sideLabel(1)}<b>${esc(t.players[m.away])}</b></div></div>`).join('')}</div>`,
     'Confirmar jogos',()=>{T.advance(t);persist();navigate('live');},{symbol:'check'});
 }
 function matchDone(s,m) {
@@ -298,7 +301,7 @@ function matchLabel(s,m) {
 }
 function matchSide(m,i,editable=false) {
   const id=i===0?m.home:m.away;
-  return `<div class="side">${avatar(id)}<b>${esc(t.players[id])}</b>${editable && t.config.mode==='manual'?`<input class="team-name" name="team${i}" aria-label="Equipa de ${esc(t.players[id])}" maxlength="40" placeholder="Equipa" value="${esc(m.teams?.[i]??t.clubs[id])}">`:`<small>${esc(m.teams?.[i]??t.clubs[id])}</small>`}</div>`;
+  return `<div class="side">${sideLabel(i)}${avatar(id)}<b>${esc(t.players[id])}</b>${editable && t.config.mode==='manual'?`<input class="team-name" name="team${i}" aria-label="Equipa de ${esc(t.players[id])}" maxlength="40" placeholder="Equipa" value="${esc(m.teams?.[i]??t.clubs[id])}">`:`<small>${esc(m.teams?.[i]??t.clubs[id])}</small>`}</div>`;
 }
 function matchCard(s,index) {
   const m=t.stages[s][index],done=matchDone(s,m), available=T.canPlay(t,s,m);
@@ -525,6 +528,7 @@ function rules(){
     <div class="points"><span><b>3</b> Vitória</span><span><b>1</b> Empate</span><span><b>0</b> Derrota</span></div>
     <p>Em igualdade de pontos contam, por ordem, a diferença de golos, os golos marcados, as vitórias e a ordem do sorteio inicial.</p>
     <h3>Dois campos em simultâneo</h3>
+    <p>Quem joga em casa usa o comando da esquerda. Quem joga fora usa o da direita. Na segunda mão, trocam de lado.</p>
     <p>Na aba Live, inicia os dois jogos juntos. Quando um campo fica livre, entra a próxima dupla disponível. O calendário mostra os turnos previstos. Na aba Live vês quem joga agora.</p>
     <p>Usa + e − para corrigir os golos. A classificação só muda depois de terminares o jogo. Só o organizador pode publicar resultados. O melhor marcador é quem marcou mais golos em jogos terminados, somando todos os clubes e fases. Os penáltis de desempate ficam de fora.</p>
     <h3>Quem passa?</h3>

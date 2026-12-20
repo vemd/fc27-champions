@@ -49,8 +49,8 @@
 .lv-info .ps{margin-right:0}
 .lv-result{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);gap:14px;align-items:center;overflow-wrap:anywhere}
 .lv-result>div:last-child{text-align:right}
-.lv-result strong{white-space:nowrap;font:700 1.6rem/1.2 Barlow,sans-serif;color:var(--soft)}
-.lv-on .lv-result strong,.lv-leaders strong{color:var(--accent)}
+.lv-result>strong{white-space:nowrap;font:700 1.6rem/1.2 Barlow,sans-serif;color:var(--soft)}
+.lv-on .lv-result>strong,.lv-leaders strong{color:var(--accent)}
 .lv-leaders{padding:0;list-style:none}
 .lv-leaders li{display:flex;gap:11px;align-items:center;padding:12px 0;font-size:.94rem;overflow-wrap:anywhere}
 .lv-leaders li:last-child{padding-bottom:0}

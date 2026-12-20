@@ -167,8 +167,9 @@ dialog .modal-head,.modal-foot{padding:19px 24px;display:flex;align-items:center
 .summary{font-size:.9rem}
 .summary p{margin-top:6px}
 .pair{display:grid;grid-template-columns:1fr auto 1fr;gap:12px;align-items:center;padding:14px 0}
-.pair span{font-size:.85rem;color:var(--quiet)}
-.pair b:last-child{text-align:right}
+.pair>span{font-size:.85rem;color:var(--quiet)}
+.pair>div{overflow-wrap:anywhere}
+.pair>div:last-child{text-align:right}
 .rules-copy h3{margin-bottom:9px}
 .rules-copy h3:not(:first-child){margin-top:23px}
 .rules-copy p+p{margin-top:10px}
@@ -210,6 +211,13 @@ progress::-moz-progress-bar{background:var(--accent);border-radius:6px}
 .ps2{color:#c3a3ff}
 .versus,.scores{display:grid;grid-template-columns:minmax(0,1fr) 23% minmax(0,1fr);align-items:stretch;text-align:center;margin:20px 0 22px}
 .side{display:flex;flex-direction:column;align-items:center;overflow-wrap:anywhere;line-height:1.25;gap:4px}
+.control-side{display:block;margin-bottom:5px;color:var(--soft);font-size:.72rem;line-height:1.35;font-weight:500;text-wrap:balance}
+.control-side strong{display:block;margin-bottom:1px;font-size:.76rem;text-transform:uppercase;letter-spacing:.06em;font-weight:740}
+.control-side.home strong{color:var(--accent)}
+.control-side.away strong{color:var(--blue)}
+.lv-result .control-side,.pair .control-side{font-size:.69rem;margin-bottom:3px}
+.lv-result .control-side strong,.pair .control-side strong{font-size:.69rem}
+.lv-result>div{align-self:start}
 .side .avatar{margin-bottom:5px;height:41px;width:41px}
 .side b{font-size:1.05rem}
 .score{align-self:center;font:700 1.95rem/1 Barlow,sans-serif;color:var(--soft)}

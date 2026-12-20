@@ -4,6 +4,12 @@ function fieldLabel(n) {
   return `Campo ${n} · PS5 (Play do ${owner})`;
 }
 
+function sideLabel(i) {
+  return i===0
+    ? '<span class="control-side home"><strong><span aria-hidden="true">← </span>Casa</strong> <span>Comando esquerdo</span></span>'
+    : '<span class="control-side away"><strong>Fora<span aria-hidden="true"> →</span></strong> <span>Comando direito</span></span>';
+}
+
 // Uma vista para controlar os marcadores e outra para acompanhar o torneio.
 function LiveView({t,T,button,icon,esc,h2,avatar,phaseBanner,matchDone,canEdit,tab,liveGames}) {
   const s=t.stages.length-1;
@@ -40,7 +46,7 @@ function LiveView({t,T,button,icon,esc,h2,avatar,phaseBanner,matchDone,canEdit,t
       : `<small>${club(m,i)}</small>`;
     const control=delta=>button(`goal:${key}:${i}:${delta}`,'','lv-goal',delta>0?'add':'remove',
       `aria-label="${delta>0?'Adicionar golo a':'Retirar golo a'} ${name(m,i)}" ${score===0 && delta<0 || score===99 && delta>0?'disabled':''}`);
-    return `<div class="side">${avatar(i?m.away:m.home)}<b>${name(m,i)}</b>${team}</div>
+    return `<div class="side">${sideLabel(i)}${avatar(i?m.away:m.home)}<b>${name(m,i)}</b>${team}</div>
       <div class="lv-score">${score??'–'}</div>
       ${m.live && canEdit?`<div class="lv-adjust">${control(-1)}${control(1)}</div>`:''}`;
   }
@@ -96,9 +102,9 @@ function LiveView({t,T,button,icon,esc,h2,avatar,phaseBanner,matchDone,canEdit,t
       ${m.live?'<span class="lv-state">Em direto</span>':''}
       <small>${m.score?T.stageTitle(t,stage):'Turno '+m.slot} · ${label(m,stage)}</small></div>
       <div class="lv-result">
-        <div><b>${name(m,0)}</b><small>${club(m,0)}</small></div>
+        <div>${sideLabel(0)}<b>${name(m,0)}</b><small>${club(m,0)}</small></div>
         <strong>${score?score.join(' – '):'VS'}</strong>
-        <div><b>${name(m,1)}</b><small>${club(m,1)}</small></div>
+        <div>${sideLabel(1)}<b>${name(m,1)}</b><small>${club(m,1)}</small></div>
       </div>
       ${subtitle?`<small class="center">${subtitle}</small>`:''}${stream(m)}</div>`;
   }
