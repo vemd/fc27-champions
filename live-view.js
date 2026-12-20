@@ -16,19 +16,16 @@ function clockButton(key, value, button) {
     button('clockresume:'+key,'Retomar','clock-action','play');
 }
 
-function matchClock(m,key,button=null,compact=false) {
-  if(!m.live)return '';
-  const c=m.clock;
-  const v=c?Liga.clock.read(c):null;
-  if(!v && !button)return '';
-  return `<div class="match-clock${compact?' compact':''}" data-clock="${key}">
-    ${v?`<div class="clock-readout">
-      <span class="clock-phase">${v.label}</span>
-      <span role="timer" class="clock-digits">${v.digits}</span>
-      <span class="clock-extra" ${v.extra?'':'hidden'}>+${c.added}′</span>
-    </div>`:''}
-    ${button?`<div class="clock-actions"><span data-clock-primary>${clockButton(key,v,button)}</span>
-      ${button('clockedit:'+key,'Acertar','clock-action secondary','tune')}</div>`:''}
+function clockDigits(c,v) {
+  return `<span role="timer" class="clock-digits">${v.digits}</span>
+    <span class="clock-extra" ${v.extra?'':'hidden'}>+${c.added}′</span>`;
+}
+
+function matchClock(m,key) {
+  if(!m.live || !m.clock)return '';
+  const v=Liga.clock.read(m.clock);
+  return `<div class="match-clock compact" data-clock="${key}">
+    <span class="clock-phase">${v.label}</span>${clockDigits(m.clock,v)}
   </div>`;
 }
 
@@ -83,6 +80,7 @@ function LiveView({t,T,button,icon,esc,h2,avatar,phaseBanner,matchDone,canEdit,t
     if(!m) return `<article class="panel lv-board"><div>${ps(n)}</div>
       <div class="lv-idle">${icon('game',42)}<h3>Campo livre</h3><p>Sem jogo disponível de momento.</p></div></article>`;
     const key=s+':'+matches.indexOf(m), done=matchDone(s,m);
+    const time=m.live && m.clock?Liga.clock.read(m.clock):null;
     const busy=running.some(x=>x!==m && [x.home,x.away].some(id=>id===m.home || id===m.away));
     const state=done?'Terminado':m.live?'Em direto':m.score?'Aguarda penáltis':'Por jogar';
     const detail=m.pens?'Penáltis · '+m.pens.join(' – '):aggregate(m);
@@ -95,11 +93,14 @@ function LiveView({t,T,button,icon,esc,h2,avatar,phaseBanner,matchDone,canEdit,t
       else if(m.score) actions=button('score:'+key,'Registar penáltis','btn primary','edit');
       else actions=button('start:'+key,'Iniciar jogo',startBoth?'btn action':'btn primary','play');
     }
-    return `<article class="panel lv-board ${m.live?'lv-on':''}">
+    return `<article class="panel lv-board ${m.live?'lv-on':''}"${time?` data-clock="${key}"`:''}>
       <header class="line">${ps(n)}<span class="lv-state">${state}</span></header>
-      <small class="lv-label">Turno ${m.slot} · ${label(m)}</small>
-      ${matchClock(m,key,canEdit?button:null)}
-      <div class="lv-pitch">${scorer(m,0,key)}<span aria-hidden="true">${m.score||m.live?'–':'VS'}</span>${scorer(m,1,key)}</div>
+      <small class="lv-label">Turno ${m.slot} · ${label(m)}${time?` · <span class="clock-phase">${time.label}</span>`:''}</small>
+      ${canEdit && m.live?`<div class="clock-actions"><span data-clock-primary>${clockButton(key,time,button)}</span>
+        ${button('clockedit:'+key,'Acertar','clock-action secondary','tune')}</div>`:''}
+      <div class="lv-pitch">${scorer(m,0,key)}
+        ${time?`<div class="clock-readout">${clockDigits(m.clock,time)}</div>`:''}
+        <span aria-hidden="true">${m.score||m.live?'–':'VS'}</span>${scorer(m,1,key)}</div>
       ${detail?`<b class="lv-total">${detail}</b>`:''}
       ${stream(m)}${actions?`<footer>${actions}</footer>`:''}
     </article>`;
@@ -131,7 +132,7 @@ function LiveView({t,T,button,icon,esc,h2,avatar,phaseBanner,matchDone,canEdit,t
       <div class="lv-info"><span class="ps ps${field}">${fieldLabel(field)}</span>
       ${m.live?'<span class="lv-state">Em direto</span>':matchDone(stage,m)?'<span class="finished-label">Terminado</span>':''}
       <small>${m.score?T.stageTitle(t,stage):'Turno '+m.slot} · ${label(m,stage)}</small></div>
-      ${m.live?matchClock(m,stage+':'+t.stages[stage].indexOf(m),null,true):''}
+      ${m.live?matchClock(m,stage+':'+t.stages[stage].indexOf(m)):''}
       <div class="lv-result">
         <div>${sideLabel(0)}<b>${name(m,0)}</b><small>${club(m,0)}</small></div>
         <strong>${score?score.join(' – '):'VS'}</strong>

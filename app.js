@@ -410,7 +410,7 @@ function matchCard(s,index) {
         <small>${matchLabel(s,m)}</small></div>
       ${done?'<span class="finished-label">Terminado</span>':m.live?'<span class="live-label">Em direto</span>':
         `<span class="waiting-label">${m.score?'Aguarda penáltis':'Por jogar'}</span>`}</div>
-    ${matchClock(m,s+':'+index,null,true)}
+    ${matchClock(m,s+':'+index)}
     <div class="versus">${matchSide(m,0)}
       <div class="score">${(m.score||m.live)?.join(' – ')||'VS'}${detail?`<small>${detail}</small>`:''}</div>${matchSide(m,1)}</div>
     ${m.live && stream && Sharing.validStream(stream)?`<a class="stream" href="${esc(stream)}" rel="noopener noreferrer" target="_blank">${icon('play',15)} Ver transmissão</a>`:''}
