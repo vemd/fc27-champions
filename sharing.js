@@ -1,5 +1,5 @@
-// Um resultado parcial não altera a classificação. O calendário é reconstituído
-// pela ordem do sorteio para manter as mensagens pequenas, mesmo com 64 inscritos.
+// Cada dispositivo recalcula a classificação a partir dos resultados e parciais.
+// O calendário é reconstituído pela ordem do sorteio para manter as mensagens pequenas.
 const Sharing = (()=>{
   'use strict';
   const T=typeof module!=='undefined' && module.exports ? require('./tournament.js') : Tournament;

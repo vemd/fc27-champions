@@ -269,6 +269,11 @@ progress::-moz-progress-bar{background:var(--accent);border-radius:6px}
 .banner p{font-size:.875rem}
 .banner h2{overflow-wrap:anywhere}
 .banner small{font-size:.875rem;color:var(--accent);margin-bottom:4px}
+.rankings .panel-title{flex-wrap:wrap;gap:8px}
+.rankings .provisional{margin-top:8px}
+.live-points{display:flex;align-items:center;gap:6px;color:var(--accent);font-size:.75rem;line-height:1.4;font-weight:570;margin-top:3px;white-space:nowrap}
+.live-points::before{content:"";width:6px;height:6px;border-radius:50%;background:currentColor}
+.lv-help .text-link{color:var(--accent);font-size:inherit}
 .table-scroll,.bracket-scroll{overflow-x:auto;margin-top:18px}
 table{border-collapse:collapse;white-space:nowrap;font-size:.9rem;text-align:center;min-width:100%;font-variant-numeric:tabular-nums}
 thead{background:var(--field);color:var(--quiet);font-size:.8125rem}
@@ -277,6 +282,9 @@ th{font-weight:560}
 th:nth-child(2),td:nth-child(2){text-align:left;width:36%}
 td{border-bottom:1px solid var(--subtle)}
 td:last-child{font-size:1rem}
+.rankings th:last-child,.rankings td:last-child{position:sticky;right:0;background:var(--field);box-shadow:-1px 0 var(--line)}
+.rankings td:last-child{background:var(--panel)}
+.rankings tr:has(.live-points) td:last-child{color:var(--accent)}
 .qualifies td:first-child{color:var(--accent);box-shadow:inset 3px 0 var(--accent)}
 .cutoff td{border-color:#86ae40}
 .player-link{text-align:left;justify-content:flex-start;gap:13px}

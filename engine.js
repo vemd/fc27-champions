@@ -77,11 +77,13 @@
     const rows = new Map(ids.map(id => [id, {
       id, played: 0, wins: 0, draws: 0, losses: 0, gf: 0, ga: 0, gd: 0, pts: 0
     }]));
-    for (const { home, away, score } of matches) {
-      if (!hasScore(score)) continue;
+    for (const { home, away, score, live } of matches) {
+      // Contar uma só vez por jogo. O resultado final substitui o parcial.
+      const result = score ?? live;
+      if (!hasScore(result)) continue;
       const a = rows.get(home);
       const b = rows.get(away);
-      const [x, y] = score;
+      const [x, y] = result;
       a.played++;
       b.played++;
       a.gf += x;
@@ -91,9 +93,15 @@
       if (x === y) {
         a.draws++;
         b.draws++;
+        if (!score) a.livePts = b.livePts = 1;
       } else {
-        (x > y ? a : b).wins++;
-        (x > y ? b : a).losses++;
+        const [winner, loser] = x > y ? [a, b] : [b, a];
+        winner.wins++;
+        loser.losses++;
+        if (!score) {
+          winner.livePts = 3;
+          loser.livePts = 0;
+        }
       }
     }
     for (const row of rows.values()) {

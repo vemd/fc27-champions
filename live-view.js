@@ -4,6 +4,11 @@ function fieldLabel(n) {
   return `Campo ${n} · PS5 (Play do ${owner})`;
 }
 
+function livePoints(row) {
+  if(row.livePts===undefined)return '';
+  return `<span class="live-points">Em direto · +${row.livePts} ${row.livePts===1?'pt':'pts'}</span>`;
+}
+
 function sideLabel(i) {
   return i===0
     ? '<span class="control-side home"><strong><span aria-hidden="true">← </span>Casa</strong> <span>Comando esquerdo</span></span>'
@@ -82,7 +87,7 @@ function LiveView({t,T,button,icon,esc,h2,avatar,phaseBanner,matchDone,canEdit,t
       ${button('games','Ver jogos','text-link','calendar')}
       ${startBoth?button('startboth','Iniciar os dois jogos','btn primary','play'):''}</div>
       <section class="grid-matches lv-boards">${Array.from({length:t.config.consoles},(_,i)=>consoleCard(i+1)).join('')}</section>
-      <p class="hint lv-help">${canEdit?'Atualiza os golos de cada campo durante o jogo. ':''}Os resultados parciais não contam para a classificação.</p>
+      <p class="hint lv-help">${canEdit?'Atualiza os golos de cada campo durante o jogo. ':''}${s===0?'Cada golo atualiza a classificação. '+button('standings','Ver classificação','text-link'):'Os jogos das eliminatórias não alteram os pontos da liga.'}</p>
       ${upcoming(following)}
       ${t.stages.some((stage,j)=>stage.some(m=>matchDone(j,m)))?
         `<div class="lv-summary lv-history">${recentGames()}${scorers()}</div>`:scorers()}`;
@@ -120,9 +125,10 @@ function LiveView({t,T,button,icon,esc,h2,avatar,phaseBanner,matchDone,canEdit,t
     const rows=T.standings(t).slice(0,5);
     return `<section class="panel lv-list">
       <div class="panel-title">${h2('table','Classificação')}${button('standings','Ver todos','text-link')}</div>
+      ${s===0 && running.length?'<small>Os totais já incluem os jogos em direto.</small>':''}
       <ol class="lv-leaders">${rows.map((r,i)=>`<li><span>${i+1}</span>${avatar(r.id)}
-        <b>${esc(t.players[r.id])}<small>${r.played===1?'1 jogo':r.played+' jogos'}</small></b>
-        <strong>${r.pts} pts</strong></li>`).join('')}</ol></section>`;
+        <b>${esc(t.players[r.id])}<small>${r.played===1?'1 jogo':r.played+' jogos'}${livePoints(r)}</small></b>
+        <strong>${r.pts} ${r.pts===1?'pt':'pts'}</strong></li>`).join('')}</ol></section>`;
   }
   function scorers() {
     const rows=topScorers;

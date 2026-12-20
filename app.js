@@ -174,6 +174,7 @@ function header() {
     </div></nav>`;
 }
 function render() {
+  const tableOffset=tab==='standings' ? $('.table-scroll')?.scrollLeft : 0;
   const restored=route.read(t,tab,lobby);
   if(restored)({tab,stage,playerFilter,pending,slotPage,viewed}=restored);
   document.title=t.title+' · Matchday';
@@ -181,6 +182,7 @@ function render() {
   if(lobby)renderLobby();
   else app.innerHTML=header()+`<div class="wrap content">${({setup,summary:overview,live:overview,games:schedule,standings,bracket})[tab]()}</div>`;
   route.sync({tab,stage,playerFilter,pending,slotPage,viewed},lobby);
+  if(tableOffset && $('.table-scroll'))$('.table-scroll').scrollLeft=tableOffset;
   const nav=$('.navigation'),active=$('.nav-item[aria-current]');
   if(active && nav.scrollWidth>nav.clientWidth)nav.scrollLeft=active.offsetLeft-nav.offsetLeft-50;
 }
@@ -425,12 +427,14 @@ function schedule() {
 function standings() {
   if(!t.stages.length)return placeholder('table','Classificação da liga','Assim que o torneio começar, cada resultado atualiza os pontos e os lugares de apuramento.');
   const rows=T.standings(t),q=T.cut(t),done=T.complete(t,0);
+  const inPlay=t.stages[0].filter(m=>m.live && !m.score).length;
   return `${phaseBanner()}<section class="panel rankings">
-    <div class="panel-title">${h2('table','Classificação')}<span class="hint">Fase de liga</span></div>
+    <div class="panel-title">${h2('table','Classificação')}${inPlay?`<span class="live-label">${games(inPlay)} em direto</span>`:'<span class="hint">Fase de liga</span>'}</div>
+    ${inPlay?'<p class="hint provisional">Classificação provisória. Os totais já incluem os pontos dos jogos em direto.</p>':''}
     <div class="table-scroll"><table>
       <thead><tr><th>#</th><th>Jogador</th><th>J</th><th>V</th><th>E</th><th>D</th><th>GM</th><th>GS</th><th>DG</th><th>Pts</th></tr></thead>
       <tbody>${rows.map((r,i)=>`<tr class="${i<q?'qualifies':''} ${i+1===q?'cutoff':''}">
-        <td>${i+1}</td><td><button class="player-link" data-action="player:${r.id}">${avatar(r.id)}<span>${esc(t.players[r.id])}<small>${esc(t.clubs[r.id]||'')}</small></span></button></td>
+        <td>${i+1}</td><td><button class="player-link" data-action="player:${r.id}">${avatar(r.id)}<span>${esc(t.players[r.id])}<small>${esc(t.clubs[r.id]||'')}</small>${livePoints(r)}</span></button></td>
         <td>${r.played}</td><td>${r.wins}</td><td>${r.draws}</td><td>${r.losses}</td><td>${r.gf}</td><td>${r.ga}</td>
         <td>${r.gd>0?'+':''}${r.gd}</td><td><b>${r.pts}</b></td></tr>`).join('')}</tbody></table></div>
     <div class="legend"><b><i></i>${done?'Apurados':'Zona de apuramento'} · ${people(q)}</b>
@@ -654,7 +658,8 @@ function rules(){
     <h3>${two?'Dois campos em simultâneo':'Um campo'}</h3>
     <p>Quem joga em casa usa o comando da esquerda. Quem joga fora usa o da direita. Nos confrontos a duas mãos, trocam de lado na segunda.</p>
     <p>${two?'Quando há duas duplas disponíveis, podes iniciar os dois jogos em simultâneo.':'Os jogos acontecem um de cada vez.'} Consulta o calendário em Jogos e acompanha os marcadores no Live.</p>
-    <p>Usa + e − para corrigir os golos. A classificação só muda depois de terminares o jogo. Só o organizador pode publicar resultados. O melhor marcador é quem marcou mais golos em jogos terminados, somando todos os clubes e fases. Os penáltis de desempate ficam de fora.</p>
+    <p>A classificação inclui os jogos da liga em direto. O 0–0 dá logo 1 ponto a cada jogador. Cada golo atualiza os pontos e os desempates. Ao terminar o jogo, o resultado final substitui o parcial. Só os resultados finais decidem o apuramento.</p>
+    <p>Só o organizador pode publicar resultados. Usa + e − para corrigir os golos. O melhor marcador é quem marcou mais golos em jogos terminados, somando todos os clubes e fases. Os penáltis de desempate ficam de fora.</p>
     <h3>Quem passa?</h3>
     <p>${formatDescription()}</p>
     ${ties?`<div class="rule-cuts">${ties}</div>`:''}
