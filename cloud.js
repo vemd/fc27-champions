@@ -115,15 +115,18 @@
     const row = { id, snapshot: JSON.parse(JSON.stringify(snapshot)) };
     const request = writes.then(async () => {
       const db = await client();
+      if (snapshot===null) {
+        if(!Number.isSafeInteger(expected))throw new Error('Falta a revisão do torneio.');
+        const rows=checked(await db.from(table).update({snapshot:null}).eq('id',id)
+          .eq('snapshot->>revision',String(expected)).select('id'));
+        if(!rows?.length)throw Object.assign(new Error('O torneio mudou. Revê a versão atual antes de apagar.'),{conflict:true});
+        return;
+      }
       if (expected === null) {
-        if (snapshot===null) {
-          checked(await db.from(table).update({snapshot:null}).eq('id',id));
-        } else {
-          // Repetir uma criação depois de uma interrupção não pode sobrescrever um jogo.
-          const result=await db.from(table).insert(row);
-          if(result.error?.code==='23505') throw Object.assign(new Error('O torneio já existe.'),{conflict:true});
-          checked(result);
-        }
+        // Repetir uma criação depois de uma interrupção não pode sobrescrever um jogo.
+        const result=await db.from(table).insert(row);
+        if(result.error?.code==='23505') throw Object.assign(new Error('O torneio já existe.'),{conflict:true});
+        checked(result);
         return;
       }
       const saved = checked(await db.rpc('matchday_save', {
@@ -152,7 +155,7 @@
   }
   async function list() {
     const db = await client(true);
-    return checked(await db.from(table).select('id, title:snapshot->>title, updated:snapshot->>updated').not('snapshot','is',null).order('snapshot->>updated',{ascending:false}).limit(40)) || [];
+    return checked(await db.from(table).select('id, title:snapshot->>title, updated:snapshot->>updated').not('snapshot','is',null).order('snapshot->>updated',{ascending:false}) .limit(1000)) || [];
   }
 
   function watch(id, onData, onStatus = () => {}) {
@@ -229,6 +232,6 @@
   globalThis.Live = Object.freeze({
     configured, url, read, list, user, login, logout, role, watch, save,
     publish: (id, snapshot) => write(id, snapshot),
-    unpublish: id => write(id, null)
+    unpublish: (id,revision) => write(id,null,revision)
   });
 })();

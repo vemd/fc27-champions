@@ -14,13 +14,13 @@ const Sharing = (()=>{
   }
   function snapshot(t) {
     const {title,players,config,clubs,order,updated}=t;
-    const {consoles,legs,ko,cut,mode}=config;
+    const {consoles,legs,ko,cut,mode,finalLegs=1}=config;
     const pool=mode==='manual' ? null : [...T.pool(t)];
     function teams(m) {
       if(mode==='manual') return m.teams ?? [clubs[m.home],clubs[m.away]];
       return (m.teams||[]).map(name=>pool.indexOf(name));
     }
-    return {version:1,revision:t.revision||0,title,players:[...players],config:{consoles,legs,ko,cut,mode,clubs:pool},clubs:[...clubs],order:[...order],updated,
+    return {version:1,revision:t.revision||0,title,players:[...players],config:{consoles,legs,ko,finalLegs,cut,mode,clubs:pool},clubs:[...clubs],order:[...order],updated,
       streams:[...(t.share?.streams||t.streams||[])],
       results:t.stages.map(stage=>stage.map(m=>[
         m.score?.slice()||null, m.pens?.slice()||null, m.live?.slice()||null, m.finishedAt??null, m.field??null, ...teams(m)

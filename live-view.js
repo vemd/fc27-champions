@@ -98,9 +98,9 @@ function LiveView({t,T,button,icon,esc,h2,avatar,phaseBanner,matchDone,canEdit,t
     const field=m.field || (liveGames.indexOf(m)+1) || m.console;
     const subtitle=m.pens?'Penáltis · '+m.pens.join(' – '):m.score && !matchDone(stage,m)?'Aguarda penáltis':
       stage===s && !m.score?aggregate(m):'';
-    return `<div class="lv-fixture ${m.live?'lv-on':''}">
+    return `<div class="lv-fixture ${m.live?'lv-on':matchDone(stage,m)?'lv-finished':''}">
       <div class="lv-info"><span class="ps ps${field}">${fieldLabel(field)}</span>
-      ${m.live?'<span class="lv-state">Em direto</span>':''}
+      ${m.live?'<span class="lv-state">Em direto</span>':matchDone(stage,m)?'<span class="finished-label">Terminado</span>':''}
       <small>${m.score?T.stageTitle(t,stage):'Turno '+m.slot} · ${label(m,stage)}</small></div>
       <div class="lv-result">
         <div>${sideLabel(0)}<b>${name(m,0)}</b><small>${club(m,0)}</small></div>

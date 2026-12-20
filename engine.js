@@ -12,7 +12,7 @@
   }
 
   function autoCut(n) {
-    return n >= 4 ? 4 : 0;
+    return n < 2 ? 0 : 2 ** Math.floor(Math.log2(Math.min(n, 16)));
   }
 
   // Um turno pode terminar na jornada seguinte, mas nunca se sobrepõem
@@ -120,10 +120,10 @@
     return seeds.map(seed => ids[seed]);
   }
 
-  function knockout(ids, legs = 2, consoles = 2) {
+  function knockout(ids, legs = 2, consoles = 2, finalLegs = 1) {
     if (ids.length % 2) throw new RangeError('Falta um adversário.');
     const matches = [];
-    const rounds = ids.length === 2 ? 1 : legs;
+    const rounds = ids.length === 2 ? finalLegs : legs;
     for (let round = 1; round <= rounds; round++) {
       const last = round === rounds;
       for (let i = 0; i < ids.length; i += 2) {
