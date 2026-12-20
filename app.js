@@ -8,11 +8,10 @@ const people=n=>fmt(n,'jogador','jogadores');
 const games=n=>fmt(n,'jogo','jogos');
 const KEY='matchday.fc27.v1';
 const query=new URLSearchParams(location.search);
-const confirmed=location.hash.includes('access_token=') && location.hash.includes('type=signup');
 if(location.hash.includes('access_token='))history.replaceState(null,'',location.pathname+location.search);
 const hosted=location.protocol==='https:' || (location.protocol==='http:' && !['localhost','127.0.0.1'].includes(location.hostname));
 let spectator=query.has('torneio'), lobby=hosted&&!spectator;
-const guestActions=['account','login','register','logout','online','rules','close','summary','live','games','standings','bracket','setup','refresh'];
+const guestActions=['account','logout','online','rules','close','summary','live','games','standings','bracket','setup','refresh'];
 let connection='connecting',loaded=false;
 let editorRole=null, watching='',unsubscribe=null;
 const flights=new Map(), baseline=new Map(), deferred=new Map();
@@ -85,11 +84,11 @@ function update(message='',focus=false) {
   if(message)toast(message);
   if(focus)$('#name')?.focus();
 }
-function navigate(next,scroll=true) {
+function navigate(next,scroll=true,upcoming=false) {
   if(lobby && !['summary','live','standings','games','bracket'].includes(next))next='summary';
   tab=next;
   dialog.close();
-  if(next==='games') {stage=Math.max(0,t.stages.length-1);resetFilters();}
+  if(next==='games') {stage=Math.max(0,t.stages.length-1);resetFilters();pending=upcoming;}
   render();
   if(scroll) window.scrollTo(0,0);
 }
@@ -310,7 +309,7 @@ function matchCard(s,index) {
   if(m.pens) detail=`Penáltis ${m.pens.join(' – ')}`;
   else if(m.round===2 && outcome && available) detail=m.score?`Total ${outcome.goalsA} – ${outcome.goalsB}`:`1.ª mão · ${outcome.goalsA} – ${outcome.goalsB}`;
   return `<article class="match panel ${m.live?'live':''} ${done?'done':''}">
-    <div class="line match-top"><span class="ps ps${(m.field||m.console)}">${icon('game',17)}Campo ${(m.field||m.console)}</span>
+    <div class="line match-top"><span class="ps ps${(m.field||m.console)}">${icon('game',17)}${fieldLabel(m.field||m.console)}</span>
         <span>${matchLabel(s,m)}</span>${done?icon('check',18):''}</div>
     <div class="versus">${matchSide(m,0)}
       <div class="score">${(m.score||m.live)?.join(' – ')||'VS'}<small>${m.live?'Em direto':detail}</small></div>${matchSide(m,1)}</div>
@@ -324,7 +323,7 @@ function schedule() {
   const slots=new Map();
   let first=0;
   matches.forEach((m,i)=>{
-    if(pending && matchDone(stage,m))return;
+    if(pending && (m.score || m.live))return;
     if(playerFilter!==-1 && playerFilter!==m.home && playerFilter!==m.away)return;
     if(!slots.has(m.slot))slots.set(m.slot,[]);
     slots.get(m.slot).push(i);
@@ -416,7 +415,7 @@ function scoreModal(s,index) {
       <button type="button" class="adjust" data-field="${key+i}" data-inc="1" aria-label="Aumentar">${icon('add',16)}</button>
     </div>`).join('')}</div>`;
   }
-  modal(m.score?'Editar resultado':'Registar resultado',`<p class="context">${T.stageTitle(t,s)} · ${matchLabel(s,m)} · Campo ${(m.field||m.console)}</p>
+  modal(m.score?'Editar resultado':'Registar resultado',`<p class="context">${T.stageTitle(t,s)} · ${matchLabel(s,m)}<br>${fieldLabel(m.field||m.console)}</p>
     <div class="versus">${matchSide(m,0,true)}<div class="score">VS</div>${matchSide(m,1,true)}</div>
     ${inputs('g',m.score||m.live)}
     ${!m.score?`<div class="live-controls">${button('partial:'+s+':'+index,m.live?'Guardar marcador parcial':'Guardar como parcial','text-link','live')}
@@ -557,11 +556,12 @@ document.addEventListener('click',e=>{
   if(!button || button.disabled)return;
   const [act,...args]=button.dataset.action.split(':');
   if(lobby && !guestActions.includes(act))return;
-  if(spectator && !['account','login','register','logout','online','attach','summary','live','setup','games','standings','bracket','player','rules','close','reset','next','prev','jump'].includes(act) && !(editorRole && (act==='startboth' || (['start','goal','score','clear','partial','stoplive'].includes(act) && canScore(+args[0])))))return;
+  if(spectator && !['account','logout','online','attach','summary','live','setup','games','standings','bracket','player','rules','close','reset','next','prev','jump'].includes(act) && !(editorRole && (act==='startboth' || (['start','goal','score','clear','partial','stoplive'].includes(act) && canScore(+args[0])))))return;
   const [i,j]=args.map(Number);
   switch(act){
     case 'close':dialog.close();break;
-    case 'live':case 'summary':case 'setup':case 'games':case 'bracket':case 'standings':navigate(act);break;
+    case 'games':navigate('games',true,args[0]==='upcoming');break;
+    case 'live':case 'summary':case 'setup':case 'bracket':case 'standings':navigate(act);break;
     case 'rename':editName();break;
     case 'edit':editName(i);break;
     case 'remove':
@@ -580,8 +580,6 @@ document.addEventListener('click',e=>{
     case 'import':$('#import').click();break;
     case 'export':exportCopy(i);break;
     case 'account':account();break;
-    case 'login':login(false);break;
-    case 'register':login(true);break;
     case 'logout':runOnline(async()=>{await Live.logout();editorRole=null;dialog.close();if(hosted)location.replace(location.pathname);else render();});break;
     case 'refresh':loadPublicHome();break;
     case 'online':publicList();break;
@@ -816,21 +814,19 @@ function runOnline(fn) {
     else toast(e.message||'Ligação indisponível.');
   }).finally(()=>{if(submit)submit.disabled=false;});
 }
-function login(signup=false,after=account) {
-  modal(signup?'Criar conta de organizador':'Acesso do organizador',`<p>Só o email reservado pode editar. Para acompanhar os jogos, basta abrir o link do torneio.</p>
-    <label class="stack">Email<input autofocus type="email" name="email" autocomplete="email" required></label>
-    <label class="stack">Palavra-passe<input type="password" name="password" required minlength="8" autocomplete="${signup?'new-password':'current-password'}"></label>
-    ${signup?'<p class="hint">Usa pelo menos 8 caracteres. Confirma o email e volta a entrar neste dispositivo.</p>':''}`,
-    signup?'Criar conta':'Entrar',data=>runOnline(async()=>{
-      const method=signup?Live.signup:Live.login;
-      const email=await method(data.get('email'),data.get('password'));
-      if(!email) {modal('Confirma o teu email','<p>Verifica a caixa de entrada e a pasta de spam. Depois de confirmares o endereço, volta aqui para entrar.</p>','Iniciar sessão',()=>login(false,after));return;}
+function login(after=account) {
+  modal('Acesso do organizador',`<p>Entra para gerir o torneio. Qualquer pessoa pode acompanhar os jogos sem iniciar sessão.</p>
+    <label class="stack">Email<input autofocus type="email" name="email" autocomplete="username" required></label>
+    <label class="stack">Palavra-passe<input type="password" name="password" required autocomplete="current-password"></label>
+    <p class="hint">A sessão fica iniciada neste navegador. Usa um dispositivo de confiança.</p>`,
+    'Entrar',data=>runOnline(async()=>{
+      await Live.login(data.get('email'),data.get('password'));
       editorRole=await Live.role();
       if(editorRole!=='owner'){await Live.logout();return error('Este endereço só tem acesso de leitura. A edição está reservada ao email do organizador.');}
       dialog.close();
       if(lobby || (spectator && !location.search)){location.replace(location.pathname);return;}
       render();await after();
-    }),{left:button(signup?'login':'register',signup?'Já tenho conta':'Criar conta','text-link')});
+    }));
 }
 function account(){
   runOnline(async()=>{
@@ -873,7 +869,7 @@ function copyURL(){
 function shareSettings(){
   if(!Live.configured){modal('Partilha desativada','<p>Configura o projeto Supabase em cloud-config.js.</p>');return;}
   runOnline(async()=>{
-    if(!await Live.user())return login(false,shareSettings);
+    if(!await Live.user())return login(shareSettings);
     editorRole=await Live.role();
     if(editorRole!=='owner')return account();
     const shared=t.share, id=shared?.id||crypto.randomUUID();
@@ -882,7 +878,7 @@ function shareSettings(){
       <div class="line copy"><input id="live-url" readonly aria-label="Link público" value="${esc(link)}">${button('copy','Copiar','btn','share')}</div><small id="copied"></small>
 `:
       '<p>O nome do torneio, os jogadores, os clubes, os links e os resultados ficarão públicos. Usa alcunhas se preferires.</p>'}
-      ${Array.from({length:t.config.consoles},(_,i)=>`<label class="stack">Transmissão do Campo ${i+1} (opcional)<input name="url${i}" type="url" maxlength="500" placeholder="Link do YouTube ou Twitch" value="${esc(shared?.streams?.[i]||'')}"></label>`).join('')}
+      ${Array.from({length:t.config.consoles},(_,i)=>`<label class="stack">Transmissão opcional · ${fieldLabel(i+1)}<input name="url${i}" type="url" maxlength="500" placeholder="Link do YouTube ou Twitch" value="${esc(shared?.streams?.[i]||'')}"></label>`).join('')}
       ${shared?button('unpublish','Desativar partilha','text-link danger-link','close'):''}`,
       shared?'Guardar e sincronizar':'Publicar torneio',data=>runOnline(async()=>{
         const streams=Array.from({length:t.config.consoles},(_,i)=>data.get('url'+i).trim());
@@ -946,7 +942,7 @@ function renderLobby() {
     <div class="panel-title">${h2(inline?'live':'trophy',headline)}${button('refresh','Atualizar','text-link','repeat')}</div>
     <p class="hint">${esc(message)}</p>
     ${inline?`<div class="grid-matches">${[1,2].map(n=>`<section class="panel empty-field">
-      <div class="line"><span class="ps ps${n}">${icon('game',19)}Campo ${n} · PS5</span><small>Livre</small></div>
+      <div class="line"><span class="ps ps${n}">${icon('game',19)}${fieldLabel(n)}</span><small>Livre</small></div>
       <img src="lineup.svg" alt="" width="184"><h3>Sem jogo em curso</h3>
     </section>`).join('')}</div>`:
     `<section class="panel placeholder">${icon(tab==='games'?'calendar':tab==='bracket'?'tree':'table',38)}
@@ -971,14 +967,29 @@ async function loadPublicHome() {
   renderLobby();
   publicTimer=setTimeout(loadPublicHome,30000);
 }
+window.addEventListener('matchday:logout',()=>{
+  if(editorRole!=='owner')return;
+  editorRole=null;
+  if(hosted)location.reload();
+});
+let checkSessionAgain=false;
+async function retrySession() {
+  if(!checkSessionAgain || document.hidden)return;
+  checkSessionAgain=false;
+  try {
+    if(await Live.role()==='owner')location.reload();
+  } catch {checkSessionAgain=true;}
+}
+window.addEventListener('online',retrySession);
+document.addEventListener('visibilitychange',retrySession);
 async function startApp() {
   if(spectator){watch();return;}
   if(hosted){
     app.innerHTML='<div class="wrap placeholder">A abrir o Matchday…</div>';
-    try{editorRole=await Live.role();}catch{}
+    try{editorRole=await Live.role();}catch{checkSessionAgain=true;}
     if(editorRole!=='owner'){
       t=T.blank();tab='summary';renderLobby();
-      if(confirmed || query.has('conta') || query.has('registo'))login(query.has('registo')&&!confirmed);
+      if(query.has('conta') || query.has('registo'))login();
       await loadPublicHome();return;
     }
     lobby=false;

@@ -47,17 +47,23 @@
     if (!configured) throw new Error('Configura a ligação ao Supabase em cloud-config.js.');
     const { createClient } = await loadSDK();
     const options = {
-      auth: { detectSessionInUrl: false },
+      auth: { detectSessionInUrl: false, persistSession: !spectator, autoRefreshToken: !spectator },
       global: { fetch: (input, init = {}) => fetch(input, {
         ...init, cache: 'no-store', signal: init.signal || AbortSignal.timeout?.(15000)
       }) }
     };
     // O leitor não acede à sessão de quem organiza, mesmo no mesmo navegador.
     if (spectator) {
-      options.auth = { ...options.auth, persistSession: false, autoRefreshToken: false, storageKey: 'matchday.viewer' };
+      options.auth.storageKey = 'matchday.viewer';
       return reader ||= createClient(supabaseURL, publishableKey, options);
     }
-    return writer ||= createClient(supabaseURL, publishableKey, options);
+    if (!writer) {
+      writer = createClient(supabaseURL, publishableKey, options);
+      writer.auth.onAuthStateChange(event => {
+        if (event === 'SIGNED_OUT') window.dispatchEvent(new Event('matchday:logout'));
+      });
+    }
+    return writer;
   }
 
   async function user() {
@@ -77,19 +83,6 @@
       throw new Error(error.status === 400 ? 'Email ou palavra-passe incorretos.' : network);
     }
     return data.user.email;
-  }
-
-  async function signup(email, password) {
-    const db = await client();
-    const { data, error } = await db.auth.signUp({ email: email.trim(), password });
-    if (error) {
-      if (error.status === 429) throw new Error('Demasiadas tentativas. Aguarda antes de voltar a tentar.');
-      if (error.code === 'weak_password') throw new Error('Escolhe uma palavra-passe mais forte.');
-      if (error.code === 'signup_disabled') throw new Error('O registo de contas está desativado no Supabase.');
-      throw new Error(error.status >= 400 && error.status < 500
-        ? 'Não foi possível criar a conta. Verifica o email ou tenta iniciar sessão.' : network);
-    }
-    return data.session?.user.email || null;
   }
 
   async function logout() {
@@ -227,7 +220,7 @@
   }
 
   globalThis.Live = Object.freeze({
-    configured, url, read, list, user, login, signup, logout, role, watch, save,
+    configured, url, read, list, user, login, logout, role, watch, save,
     publish: (id, snapshot) => write(id, snapshot),
     unpublish: id => write(id, null)
   });

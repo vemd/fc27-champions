@@ -205,7 +205,8 @@ progress::-moz-progress-bar{background:var(--accent);border-radius:6px}
 .match:only-child .versus,.match:only-child .btn{margin-inline:auto;max-width:560px}
 .match-top{font-size:.82rem;color:var(--quiet);font-weight:520}
 .match-top>.icon{color:var(--accent)}
-.ps{display:flex;align-items:center;gap:7px;margin-right:auto;font-weight:620;color:var(--blue)}
+.ps{display:flex;align-items:center;gap:7px;margin-right:auto;font-weight:620;color:var(--blue);text-wrap:balance;text-align:left}
+.match-top>span:last-of-type,.lv-board .lv-state,.empty-field small{flex:none}
 .ps2{color:#c3a3ff}
 .versus,.scores{display:grid;grid-template-columns:minmax(0,1fr) 23% minmax(0,1fr);align-items:stretch;text-align:center;margin:20px 0 22px}
 .side{display:flex;flex-direction:column;align-items:center;overflow-wrap:anywhere;line-height:1.25;gap:4px}

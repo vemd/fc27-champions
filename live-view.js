@@ -1,4 +1,9 @@
 'use strict';
+function fieldLabel(n) {
+  const owner = n === 1 ? 'Victor' : 'Helmar';
+  return `Campo ${n} · PS5 (Play do ${owner})`;
+}
+
 // Uma vista para controlar os marcadores e outra para acompanhar o torneio.
 function LiveView({t,T,button,icon,esc,h2,avatar,phaseBanner,matchDone,canEdit,tab,liveGames}) {
   const s=t.stages.length-1;
@@ -14,7 +19,7 @@ function LiveView({t,T,button,icon,esc,h2,avatar,phaseBanner,matchDone,canEdit,t
     t.stages[stage].some(a=>a.round===2)?m.round+'.ª mão':'Jogo único';
   const name=(m,i)=>esc(t.players[i?m.away:m.home]);
   const club=(m,i)=>esc(m.teams?.[i] ?? t.clubs[i?m.away:m.home] ?? '');
-  const ps=n=>`<span class="ps ps${n}">${icon('game',18)}Campo ${n} · PS5</span>`;
+  const ps=n=>`<span class="ps ps${n}">${icon('game',18)}${fieldLabel(n)}</span>`;
   function stream(m) {
     const url=(t.streams||t.share?.streams)?.[(m.field||m.console)-1];
     return m.live && url && Sharing.validStream(url)
@@ -66,12 +71,20 @@ function LiveView({t,T,button,icon,esc,h2,avatar,phaseBanner,matchDone,canEdit,t
   }
   function live() {
     if(!pending.length) return `<div class="lv-summary">${recentGames()}${scorers()}</div>`;
+    const following=pending.filter(m=>!m.live && !m.score && !liveGames.includes(m)).slice(0,t.config.consoles);
     return `<div class="panel-title lv-title">${h2('live',liveGames.length===1?'Campo':'Campos')}
       ${button('games','Ver jogos','text-link','calendar')}
       ${startBoth?button('startboth','Iniciar os dois jogos','btn primary','play'):''}</div>
       <section class="grid-matches lv-boards">${Array.from({length:t.config.consoles},(_,i)=>consoleCard(i+1)).join('')}</section>
       <p class="hint lv-help">${canEdit?'Atualiza os golos de cada campo durante o jogo. ':''}Os resultados parciais não contam para a classificação.</p>
+      ${upcoming(following)}
       ${scorers()}`;
+  }
+  function upcoming(list) {
+    if(!list.length)return '';
+    return `<section class="panel lv-list lv-upcoming">
+      <div class="panel-title">${h2('calendar','Próximos jogos')}${button('games:upcoming','Ver todos','text-link')}</div>
+      <div class="lv-queue">${list.map(m=>fixture(m)).join('')}</div></section>`;
   }
   function fixture(m,stage=s) {
     const score=m.score||m.live;
@@ -79,7 +92,7 @@ function LiveView({t,T,button,icon,esc,h2,avatar,phaseBanner,matchDone,canEdit,t
     const subtitle=m.pens?'Penáltis · '+m.pens.join(' – '):m.score && !matchDone(stage,m)?'Aguarda penáltis':
       stage===s && !m.score?aggregate(m):'';
     return `<div class="lv-fixture ${m.live?'lv-on':''}">
-      <div class="lv-info"><span class="ps ps${field}">Campo ${field}</span>
+      <div class="lv-info"><span class="ps ps${field}">${fieldLabel(field)}</span>
       ${m.live?'<span class="lv-state">Em direto</span>':''}
       <small>${m.score?T.stageTitle(t,stage):'Turno '+m.slot} · ${label(m,stage)}</small></div>
       <div class="lv-result">
@@ -129,7 +142,7 @@ function LiveView({t,T,button,icon,esc,h2,avatar,phaseBanner,matchDone,canEdit,t
   function summary() {
     const done=matches.length-pending.length;
     const goals=topScorers.reduce((sum,row)=>sum+row.goals,0);
-    const next=[...new Set([...liveGames,...pending])].filter(m=>m && !m.live).slice(0,4);
+    const next=[...new Set([...liveGames,...pending])].filter(m=>m && !m.live && !m.score).slice(0,4);
     return `<section class="panel lv-progress">
       <div class="panel-title">${h2('grid',phase)}${button('bracket','Eliminatórias','text-link','tree')}</div>
       <progress value="${done}" max="${matches.length}" aria-label="Jogos terminados nesta fase"></progress>
@@ -140,9 +153,7 @@ function LiveView({t,T,button,icon,esc,h2,avatar,phaseBanner,matchDone,canEdit,t
           <section class="panel lv-list">
             <div class="panel-title">${h2('live','Em direto')}${button('live',canEdit?'Gerir jogos':'Ver jogos','text-link')}</div>
             ${running.length?running.map(m=>fixture(m)).join(''):'<p class="hint">Nenhum jogo a decorrer.</p>'}</section>
-          ${next.length?`<section class="panel lv-list">
-            <div class="panel-title">${h2('calendar','Próximos jogos')}${button('games','Ver todos','text-link')}</div>
-            ${next.map(m=>fixture(m)).join('')}</section>`:''}${leaders()}</div>`:recentGames()}
+          ${upcoming(next)}${leaders()}</div>`:recentGames()}
         <div class="lv-column">${scorers()}${pending.length?recentGames():leaders()}</div>
       </div>`;
   }
