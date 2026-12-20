@@ -176,6 +176,7 @@ const Tournament = (() => {
        matches.some(g=>g.tie===m.tie && g.round>m.round) || !Liga.outcome(matches,m.tie).needsPens)))
       throw new Error('Resultado inválido.');
     delete m.live;
+    delete m.clock;
     if(!score)delete m.field;
     if(score)m.finishedAt=m.finishedAt||Date.now();
     else delete m.finishedAt;
@@ -187,6 +188,7 @@ const Tournament = (() => {
         if(!score) {
           matches[other]={...leg2,score:null,pens:null};
           delete matches[other].live;
+          delete matches[other].clock;
           delete matches[other].field;
           delete matches[other].finishedAt;
         }
@@ -243,6 +245,7 @@ const Tournament = (() => {
             fields.add(m.field||m.console);busy.add(m.home);busy.add(m.away);
           }
           if(m.live!==undefined && (!validScore(m.live) || !m.live || m.score || !canPlay(t,s,m))) return false;
+          if(m.clock!==undefined && (!m.live || !Liga.clock.valid(m.clock))) return false;
           if(['round','home','away','console','slot','tie'].some(f=>m[f]!==expected[i][f]) || !validScore(m.score)) return false;
           if(c.mode==='manual') {
             if(m.teams!==undefined && !validTeams(m.teams,2)) return false;

@@ -172,7 +172,43 @@
     return { a, b, goalsA, goalsB, complete, needsPens, winner };
   }
 
-  const api = Object.freeze({ shuffle, autoCut, league, table, bracket, knockout, outcome });
+  // 3 minutos reais por parte. O relógio é calculado a partir da última
+  // sincronização e não de uma contagem de ticks (a aba pode ficar suspensa).
+  const clock = (() => {
+    const minuteMs = 4000;
+    const duration = added => (45 + added) * minuteMs;
+    const start = (half = 1, now = Date.now()) => ({half, elapsed:0, since:now, added:2});
+    const integer = (n, max) => Number.isSafeInteger(n) && n >= 0 && n <= max;
+    function valid(c) {
+      return !!c && !Array.isArray(c) && (c.half === 1 || c.half === 2) &&
+        integer(c.added, 15) && integer(c.elapsed, duration(c.added)) &&
+        (c.since === null || integer(c.since, 8640000000000000)) &&
+        Object.keys(c).length === 4;
+    }
+    function read(c, now = Date.now()) {
+      const limit = duration(c.added);
+      const elapsed = Math.min(limit, c.elapsed + (c.since === null ? 0 : Math.max(0, now - c.since)));
+      const ended = elapsed === limit;
+      const running = !ended && c.since !== null;
+      const minute = (c.half - 1) * 45 + Math.floor(elapsed / minuteMs);
+      const second = Math.floor((elapsed % minuteMs) * 60 / minuteMs);
+      const extra = elapsed >= 45 * minuteMs && c.added > 0;
+      const pad = n => String(n).padStart(2, '0');
+      const digits = ended && extra ? c.half * 45 + '+' + c.added + '′' : pad(minute) + ':' + pad(second);
+      const label = ended ? (c.half === 1 ? 'Intervalo' : 'Tempo esgotado') :
+        (!running ? 'Pausa · ' : '') + c.half + '.ª parte';
+      return {half:c.half, elapsed, ended, running, minute, second, extra:extra && !ended, digits, label};
+    }
+    function set(half, minute, second, added, running, now = Date.now()) {
+      if (!Number.isInteger(minute) || !integer(second, 59)) return null;
+      const elapsed = (minute - (half - 1) * 45) * minuteMs + Math.ceil(second * minuteMs / 60);
+      const c = {half, elapsed, since:running ? now : null, added};
+      return valid(c) ? c : null;
+    }
+    return Object.freeze({start, valid, read, set});
+  })();
+
+  const api = Object.freeze({ shuffle, autoCut, league, table, bracket, knockout, outcome, clock });
   globalThis.Liga = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })();

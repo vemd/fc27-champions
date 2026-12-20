@@ -20,17 +20,26 @@ const Sharing = (()=>{
       if(mode==='manual') return m.teams ?? [clubs[m.home],clubs[m.away]];
       return (m.teams||[]).map(name=>pool.indexOf(name));
     }
+    // Só os jogos em direto têm relógio. Manter as posições antigas em results.
+    const clocks={};
+    const results=t.stages.map((stage,s)=>stage.map((m,i)=>{
+      if(m.clock) {
+        const {half,elapsed,since,added}=m.clock;
+        clocks[s+':'+i]={half,elapsed,since,added};
+      }
+      return [m.score?.slice()||null, m.pens?.slice()||null, m.live?.slice()||null,
+        m.finishedAt??null, m.field??null, ...teams(m)];
+    }));
     return {version:1,revision:t.revision||0,title,players:[...players],config:{consoles,legs,ko,finalLegs,cut,mode,clubs:pool},clubs:[...clubs],order:[...order],updated,
       streams:[...(t.share?.streams||t.streams||[])],
-      results:t.stages.map(stage=>stage.map(m=>[
-        m.score?.slice()||null, m.pens?.slice()||null, m.live?.slice()||null, m.finishedAt??null, m.field??null, ...teams(m)
-      ]))};
+      results,...(Object.keys(clocks).length?{clocks}:{})};
   }
   function restore(data) {
     if(!data || data.version!==1 || !Array.isArray(data.results) || data.results.length<1 || data.results.length>5)throw Error('Fases inválidas');
-    const {title,players,config,clubs,order,updated,streams}=JSON.parse(JSON.stringify(data));
+    const {title,players,config,clubs,order,updated,streams,clocks={}}=JSON.parse(JSON.stringify(data));
     if(!Array.isArray(streams) || streams.length>2 || !streams.every(validStream))throw Error('Transmissão inválida');
     if(!Array.isArray(order) || order.length>64 || !T.valid({...T.blank(title),title,players,config,updated}))throw Error('Formato inválido');
+    if(!clocks || typeof clocks!=='object' || Array.isArray(clocks) || Object.keys(clocks).length>config.consoles)throw Error('Relógios inválidos');
     const t={version:1,revision:data.revision||0,title,players,config,clubs,order,updated,stages:[],streams};
     if(config.mode==='manual') t.playerTeams=[...clubs];
     for(const rows of data.results) {
@@ -47,7 +56,14 @@ const Sharing = (()=>{
         const [score,pens,live,finishedAt,field]=row;
         m.score=score?.slice()||null;
         if(s)m.pens=pens?.slice()||null;
-        if(live)m.live=live.slice();
+        if(live) {
+          m.live=live.slice();
+          const key=s+':'+i;
+          if(Object.hasOwn(clocks,key)) {
+            m.clock=clocks[key];
+            delete clocks[key];
+          }
+        }
         if(columns>=4 && finishedAt!=null)m.finishedAt=finishedAt;
         if(columns>=5 && field!=null)m.field=field;
         if(indexed) {
@@ -61,6 +77,7 @@ const Sharing = (()=>{
       });
       t.stages.push(matches);
     }
+    if(Object.keys(clocks).length)throw Error('Relógio sem jogo em direto');
     if(!T.valid(t))throw Error('Torneio inválido');
     return t;
   }

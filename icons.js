@@ -27,6 +27,7 @@ const symbols = {
   shuffle:'<path d="M3 6h2q3 0 6 5l2 3q2.5 4 5 4h3m-3-3 3 3-3 3M3 18h2q2 0 5-4m3-5q2-3 5-3h3m-3-3 3 3-3 3"/>',
   check:'<path d="m4 12 5 5L20 6"/>',
   play:'<path d="M6 4v16l14-8Z" fill="currentColor"/>',
+  pause:'<path d="M8 5v14M16 5v14" stroke-width="3"/>',
   info:'<circle cx="12" cy="12" r="9.5"/><path d="M12 11v5m0-9v.5"/>',
   medal:'<circle cx="12" cy="15.5" r="6"/><path d="M8 11 3 2h6l4 7m-1-2 3-5h6l-5 9"/>',
   calendar:'<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M7 3v4m10-4v4M3 10h18m-13 4h1m5 0h1m-7 3h1"/>',

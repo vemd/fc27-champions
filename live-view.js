@@ -9,6 +9,29 @@ function livePoints(row) {
   return `<span class="live-points">Em direto · +${row.livePts} ${row.livePts===1?'pt':'pts'}</span>`;
 }
 
+function clockButton(key, value, button) {
+  if(!value)return button('clockstart:'+key,'Iniciar relógio','clock-action','play');
+  if(value.ended)return value.half===1?button('clocknext:'+key,'Iniciar 2.ª parte','clock-action','play'):'';
+  return value.running?button('clockpause:'+key,'Pausar','clock-action','pause'):
+    button('clockresume:'+key,'Retomar','clock-action','play');
+}
+
+function matchClock(m,key,button=null,compact=false) {
+  if(!m.live)return '';
+  const c=m.clock;
+  const v=c?Liga.clock.read(c):null;
+  if(!v && !button)return '';
+  return `<div class="match-clock${compact?' compact':''}" data-clock="${key}">
+    ${v?`<div class="clock-readout">
+      <span class="clock-phase">${v.label}</span>
+      <span role="timer" class="clock-digits">${v.digits}</span>
+      <span class="clock-extra" ${v.extra?'':'hidden'}>+${c.added}′</span>
+    </div>`:''}
+    ${button?`<div class="clock-actions"><span data-clock-primary>${clockButton(key,v,button)}</span>
+      ${button('clockedit:'+key,'Acertar','clock-action secondary','tune')}</div>`:''}
+  </div>`;
+}
+
 function sideLabel(i) {
   return i===0
     ? '<span class="control-side home"><strong><span aria-hidden="true">← </span>Casa</strong> <span>Comando esquerdo</span></span>'
@@ -75,6 +98,7 @@ function LiveView({t,T,button,icon,esc,h2,avatar,phaseBanner,matchDone,canEdit,t
     return `<article class="panel lv-board ${m.live?'lv-on':''}">
       <header class="line">${ps(n)}<span class="lv-state">${state}</span></header>
       <small class="lv-label">Turno ${m.slot} · ${label(m)}</small>
+      ${matchClock(m,key,canEdit?button:null)}
       <div class="lv-pitch">${scorer(m,0,key)}<span aria-hidden="true">${m.score||m.live?'–':'VS'}</span>${scorer(m,1,key)}</div>
       ${detail?`<b class="lv-total">${detail}</b>`:''}
       ${stream(m)}${actions?`<footer>${actions}</footer>`:''}
@@ -107,6 +131,7 @@ function LiveView({t,T,button,icon,esc,h2,avatar,phaseBanner,matchDone,canEdit,t
       <div class="lv-info"><span class="ps ps${field}">${fieldLabel(field)}</span>
       ${m.live?'<span class="lv-state">Em direto</span>':matchDone(stage,m)?'<span class="finished-label">Terminado</span>':''}
       <small>${m.score?T.stageTitle(t,stage):'Turno '+m.slot} · ${label(m,stage)}</small></div>
+      ${m.live?matchClock(m,stage+':'+t.stages[stage].indexOf(m),null,true):''}
       <div class="lv-result">
         <div>${sideLabel(0)}<b>${name(m,0)}</b><small>${club(m,0)}</small></div>
         <strong>${score?score.join(' – '):'VS'}</strong>

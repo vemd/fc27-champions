@@ -35,6 +35,7 @@ let slotPage=0, scratch='', viewed=false;
 const pageSize=12;
 const route=MatchdayNavigation.create(()=>{if(!spectator || loaded)render();});
 const retryTimers=new Map(), retryCounts=new Map();
+let clockTimer;
 const shouldPublish=item=>hosted && editorRole==='owner' && !spectator && item.stages.length &&
   !item.share && !item.privateCopy && !item.title.startsWith('Cópia local · ');
 function queuePublication(item,streams=[]) {
@@ -185,7 +186,35 @@ function render() {
   if(tableOffset && $('.table-scroll'))$('.table-scroll').scrollLeft=tableOffset;
   const nav=$('.navigation'),active=$('.nav-item[aria-current]');
   if(active && nav.scrollWidth>nav.clientWidth)nav.scrollLeft=active.offsetLeft-nav.offsetLeft-50;
+  tickClocks();
 }
+// Atualizar apenas o relógio. Um tick não grava dados nem substitui os campos de texto.
+function tickClocks() {
+  clearTimeout(clockTimer);
+  if(document.hidden)return;
+  let running=false;
+  const now=Date.now();
+  for(const box of app.querySelectorAll('[data-clock]')) {
+    const key=box.dataset.clock;
+    const [s,i]=key.split(':').map(Number);
+    const c=t.stages[s]?.[i]?.clock;
+    if(!c)continue;
+    const v=Liga.clock.read(c,now);
+    const digits=box.querySelector('.clock-digits');
+    if(digits.textContent!==v.digits)digits.textContent=v.digits;
+    const phase=box.querySelector('.clock-phase');
+    if(phase.textContent!==v.label){
+      phase.textContent=v.label;
+      const primary=box.querySelector('[data-clock-primary]');
+      if(primary)primary.innerHTML=clockButton(key,v,button);
+    }
+    box.querySelector('.clock-extra').hidden=!v.extra;
+    running ||= v.running;
+  }
+  if(running)clockTimer=setTimeout(tickClocks,100);
+}
+document.addEventListener('visibilitychange',tickClocks);
+window.addEventListener('pageshow',tickClocks);
 function avatar(id) {
   const words=t.players[id].trim().split(/\s+/);
   const initials=Array.from(words[0])[0]+(words.length>1?Array.from(words.at(-1))[0]:'');
@@ -381,6 +410,7 @@ function matchCard(s,index) {
         <small>${matchLabel(s,m)}</small></div>
       ${done?'<span class="finished-label">Terminado</span>':m.live?'<span class="live-label">Em direto</span>':
         `<span class="waiting-label">${m.score?'Aguarda penáltis':'Por jogar'}</span>`}</div>
+    ${matchClock(m,s+':'+index,null,true)}
     <div class="versus">${matchSide(m,0)}
       <div class="score">${(m.score||m.live)?.join(' – ')||'VS'}${detail?`<small>${detail}</small>`:''}</div>${matchSide(m,1)}</div>
     ${m.live && stream && Sharing.validStream(stream)?`<a class="stream" href="${esc(stream)}" rel="noopener noreferrer" target="_blank">${icon('play',15)} Ver transmissão</a>`:''}
@@ -658,6 +688,7 @@ function rules(){
     <h3>${two?'Dois campos em simultâneo':'Um campo'}</h3>
     <p>Quem joga em casa usa o comando da esquerda. Quem joga fora usa o da direita. Nos confrontos a duas mãos, trocam de lado na segunda.</p>
     <p>${two?'Quando há duas duplas disponíveis, podes iniciar os dois jogos em simultâneo.':'Os jogos acontecem um de cada vez.'} Consulta o calendário em Jogos e acompanha os marcadores no Live.</p>
+    <p>Cada parte de 45 minutos dura 3 minutos reais. Por defeito há mais 2 minutos de descontos por parte (8 segundos reais). O relógio é uma estimativa. Em Live, o organizador pode pausar, acertar os minutos e alterar os descontos de cada campo. No intervalo, escolhe Iniciar 2.ª parte. Confirma o resultado em Terminar jogo.</p>
     <p>A classificação inclui os jogos da liga em direto. O 0–0 dá logo 1 ponto a cada jogador. Cada golo atualiza os pontos e os desempates. Ao terminar o jogo, o resultado final substitui o parcial. Só os resultados finais decidem o apuramento.</p>
     <p>Só o organizador pode publicar resultados. Usa + e − para corrigir os golos. O melhor marcador é quem marcou mais golos em jogos terminados, somando todos os clubes e fases. Os penáltis de desempate ficam de fora.</p>
     <h3>Quem passa?</h3>
@@ -689,7 +720,7 @@ document.addEventListener('click',e=>{
   if(!button || button.disabled)return;
   const [act,...args]=button.dataset.action.split(':');
   if(lobby && !guestActions.includes(act))return;
-  if(spectator && !['account','logout','online','attach','summary','live','setup','games','standings','bracket','player','rules','close','reset','next','prev','jump'].includes(act) && !(editorRole && (act==='startboth' || (['start','goal','score','clear','partial','stoplive'].includes(act) && canScore(+args[0])))))return;
+  if(spectator && !['account','logout','online','attach','summary','live','setup','games','standings','bracket','player','rules','close','reset','next','prev','jump'].includes(act) && !(editorRole && (act==='startboth' || ((act.startsWith('clock') || ['start','goal','score','clear','partial','stoplive'].includes(act)) && canScore(+args[0])))))return;
   const [i,j]=args.map(Number);
   switch(act){
     case 'close':dialog.close();break;
@@ -726,6 +757,7 @@ document.addEventListener('click',e=>{
     case 'copy':copyURL();break;
     case 'unpublish':unpublish();break;
     case 'startboth':both();break;
+    case 'clockstart':case 'clockpause':case 'clockresume':case 'clockedit':case 'clocknext':controlClock(i,j,act);break;
     case 'start':case 'goal':liveScore(i,j,act,...args.slice(2).map(Number));break;
     case 'partial':case 'stoplive':partial(i,j,act==='stoplive');break;
     case 'delete':deleteTournament(i);break;
@@ -743,6 +775,57 @@ document.addEventListener('click',e=>{
 function canScore(s) {
   return !lobby && (!spectator || (editorRole==='owner' && s===t.stages.length-1));
 }
+function controlClock(s,i,action) {
+  const m=t.stages[s]?.[i];
+  if(!canScore(s) || s!==t.stages.length-1 || !m?.live || m.score)return;
+  const clock=Liga.clock,now=Date.now(),c=m.clock;
+  const v=c && clock.read(c,now);
+  if(action==='clockedit')return editClock(s,i,m);
+  if(!c && action==='clockstart')m.clock=clock.start(1,now);
+  else if(v?.running && action==='clockpause')m.clock={...c,elapsed:v.elapsed,since:null};
+  else if(c?.since===null && !v.ended && action==='clockresume')m.clock={...c,since:now};
+  else if(v?.ended && c.half===1 && action==='clocknext')m.clock=clock.start(2,now);
+  else return;
+  persist();render();
+}
+function editClock(s,i,m) {
+  const c=m.clock||Liga.clock.start(),v=Liga.clock.read(c);
+  const field=m.field||m.console;
+  modal('Acertar relógio · Campo '+field,`
+    <p class="hint">Copia o tempo da consola. Cada parte dura 3 minutos reais.</p>
+    <div class="clock-form">
+      <label class="stack">Parte${select('Parte','half',c.half,[[1,'1.ª parte'],[2,'2.ª parte']])}</label>
+      <label class="stack">Descontos${select('Descontos','added',c.added,Array.from({length:16},(_,n)=>[n,'+'+n+' min']))}</label>
+      <label class="stack">Minuto<input name="minute" type="number" min="0" max="105" inputmode="numeric" value="${v.minute}" required></label>
+      <label class="stack">Segundo<input name="second" type="number" min="0" max="59" inputmode="numeric" value="${String(v.second).padStart(2,'0')}" required></label>
+    </div>
+    <label class="stack">Relógio${select('Relógio','state',c.since===null?'paused':'running',[['running','A contar'],['paused','Em pausa']])}</label>
+    <p class="hint">A 2.ª parte começa aos 45 minutos. Para 45+2, indica o minuto 47 da 1.ª parte.</p>`,
+    'Guardar relógio',data=>{
+      const game=t.stages[s]?.[i];
+      if(!canScore(s) || !game?.live || game.score || s!==t.stages.length-1)return error('O jogo já não está em direto.');
+      const half=+data.get('half'),minute=+data.get('minute'),second=+data.get('second'),added=+data.get('added');
+      const now=Date.now(),run=data.get('state')==='running';
+      let next=Liga.clock.set(half,minute,second,added,run,now);
+      if(!next)return error('Escolhe um tempo entre '+(half===1?'00':'45')+':00 e '+(45*half+added)+':00 para esta parte.');
+      // Se só mudaram os descontos, manter o tempo decorrido enquanto o diálogo esteve aberto.
+      if(m.clock && half===c.half && minute===v.minute && second===v.second){
+        const current=Liga.clock.read(c,now);
+        next.elapsed=Liga.clock.read({...next,elapsed:current.elapsed},now).elapsed;
+      }
+      game.clock=next;
+      update('Relógio do Campo '+field+' atualizado.');
+    },{symbol:'time'});
+  const form=$('#modal-form');
+  form.dataset.scoreGame=s+':'+i;
+  form.onchange=e=>{
+    if(e.target.name!=='half')return;
+    form.elements.minute.value=e.target.value==='2'?45:0;
+    form.elements.second.value='00';
+    form.elements.added.value='2';
+    form.elements.state.value='running';
+  };
+}
 function liveScore(s,i,action,side,delta) {
   if(!canScore(s) || s!==t.stages.length-1)return;
   const m=t.stages[s][i];
@@ -750,7 +833,7 @@ function liveScore(s,i,action,side,delta) {
   if(action==='start') {
     const idx=T.liveGames(t).indexOf(m);
     if(idx<0 || m.live)return;
-    m.live=[0,0];m.field=idx+1;
+    m.live=[0,0];m.field=idx+1;m.clock=Liga.clock.start();
   }else{
     if(!m.live)return;
     m.live=m.live.slice();
@@ -761,7 +844,8 @@ function liveScore(s,i,action,side,delta) {
 function both(){
   const pair=T.liveGames(t);
   if(!canScore(t.stages.length-1) || pair.length!==2 || !pair.every(m=>m && !m.score && !m.live))return;
-  pair.forEach((m,i)=>{m.live=[0,0];m.field=i+1;});
+  const now=Date.now();
+  pair.forEach((m,i)=>{m.live=[0,0];m.field=i+1;m.clock=Liga.clock.start(1,now);});
   update('Os dois campos estão em direto.');
 }
 function partial(s,index,clear) {
@@ -772,7 +856,7 @@ function partial(s,index,clear) {
     confirmBox('Limpar o marcador parcial?','O jogo volta a ficar por jogar.','Limpar',()=>{
       const currentGame=t.stages[s]?.[index];
       if(!currentGame?.live)return;
-      delete currentGame.live;delete currentGame.field;update();
+      delete currentGame.live;delete currentGame.field;delete currentGame.clock;update();
     });
     $('#modal-form').dataset.scoreGame=s+':'+index;return;
   }
@@ -787,6 +871,7 @@ function partial(s,index,clear) {
     m.teams=teams;
   }
   m.field=idx+1;
+  if(!m.live)m.clock=Liga.clock.start();
   m.live=inputs.map(input=>Number(input.value));
   update('Marcador parcial atualizado.');
 }
@@ -877,9 +962,16 @@ function mergeChanges(base,mine,remote) {
     base.results.length!==mine.results.length || base.results.length!==remote.results.length)return null;
   const result=JSON.parse(JSON.stringify(remote));
   for(const [s,stage] of mine.results.entries())for(const [i,game] of stage.entries()){
-    if(equal(game,base.results[s][i]))continue;
-    if(!equal(remote.results[s][i],base.results[s][i]) && !equal(game,remote.results[s][i]))return null;
+    const key=s+':'+i;
+    const state=doc=>{
+      const c=doc.clocks?.[key];
+      return [doc.results[s][i],c && [c.half,c.elapsed,c.since,c.added]];
+    };
+    if(equal(state(mine),state(base)))continue;
+    if(!equal(state(remote),state(base)) && !equal(state(mine),state(remote)))return null;
     result.results[s][i]=game;
+    if(mine.clocks?.[key])(result.clocks??={})[key]=mine.clocks[key];
+    else if(result.clocks)delete result.clocks[key];
   }
   result.updated=Date.now();
   try{Sharing.restore(result);}catch{return null;}
