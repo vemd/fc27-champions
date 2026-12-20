@@ -1,6 +1,6 @@
 (() => {
 'use strict';
-const T=Tournament, $=selector=>document.querySelector(selector);
+const T=Tournament, R=MatchdayRecords, $=selector=>document.querySelector(selector);
 const app=$('#app'), dialog=$('#dialog'), topbar=$('#top');
 const esc=value=>String(value).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const fmt=(n,one,many)=>n+' '+(n===1?one:many);
@@ -12,7 +12,8 @@ const directLink=query.has('torneio');
 if(location.hash.includes('access_token='))history.replaceState(null,'',location.pathname+location.search);
 const hosted=location.protocol==='https:' || (location.protocol==='http:' && !['localhost','127.0.0.1'].includes(location.hostname));
 let spectator=query.has('torneio'), lobby=hosted&&!spectator;
-const guestActions=['account','logout','online','rules','close','summary','live','games','standings','bracket','setup','refresh'];
+const historyActions=['records','reload-records','career','edition'];
+const guestActions=['account','logout','online','rules','close','summary','live','games','standings','bracket','setup','refresh',...historyActions];
 let connection='connecting',loaded=false;
 let editorRole=null, watching='',unsubscribe=null;
 const flights=new Map(), baseline=new Map(), deferred=new Map();
@@ -44,6 +45,7 @@ function queuePublication(item,streams=[]) {
 }
 function persist(change=true) {
   if(lobby || (spectator && editorRole!=='owner'))return;
+  if(change && t.record && !R.matches(t,t.record))delete t.record;
   if(change) t.updated=Math.max(t.updated+1,Date.now());
   if(change && !t.stages.length)t.draft=true;
   tournaments[current]=t;
@@ -70,12 +72,14 @@ window.addEventListener('storage',event=>{
     const next=data.list[data.active];
     if(!next || !Number.isInteger(data.active) || !Array.isArray(data.list))return;
     if(current===data.active && tournaments.length===data.list.length && next.share?.id===t.share?.id &&
-       (t.share || (next.updated===t.updated && next.title===t.title)))return;
+       (t.share || (next.updated===t.updated && next.title===t.title &&
+        data.list.every((item,i)=>item.record?.at===tournaments[i].record?.at))))return;
     if(!data.list.every(T.valid))return;
     if(dialog.open || scratch || document.activeElement?.matches('input,textarea,select'))return;
     tournaments=data.list;current=data.active;t=next;
     resetFilters();stage=Math.max(0,t.stages.length-1);
-    if(!t.stages.length)tab='setup';
+    if(!t.stages.length && tab!=='records')tab='setup';
+    if(tab==='records')archive.active=false;
     render();watch();
   }catch{}
 });
@@ -120,7 +124,7 @@ function update(message='',focus=false) {
   if(focus)$('#name')?.focus();
 }
 function navigate(next,scroll=true,upcoming=false) {
-  if(lobby && !['summary','live','standings','games','bracket'].includes(next))next='summary';
+  if(lobby && !['summary','live','standings','games','bracket','records'].includes(next))next='summary';
   tab=next;
   dialog.close();
   if(next==='games') {stage=Math.max(0,t.stages.length-1);resetFilters();pending=upcoming;}
@@ -133,7 +137,8 @@ function switchTo(i) {
   persist(false);navigate(t.stages.length?'summary':'setup');watch();
 }
 function status(x) {
-  return !x.stages.length?'Inscrições abertas':T.champion(x)!==null?'Torneio concluído':T.stageTitle(x,x.stages.length-1);
+  const s=x.stages.length-1;
+  return s<0?'Inscrições abertas':T.champion(x)!==null && T.complete(x,s)?'Torneio concluído':phaseTitle(x,s);
 }
 function header() {
   const count=t.players.length, active=!!t.stages.length;
@@ -147,7 +152,7 @@ function header() {
       ${button('account',editorRole?'Conta':'Organizador','btn folder','person')}</div>`:`<div class="tools"><span class="saving ${saved?'':'warning'}">${icon(saved?'save':'info',18)}<span>${savedLabel}</span></span>
     ${!active && Live.configured?button('online','<span>Torneios públicos</span>','text-link public-nav','live','aria-label="Torneios públicos"'):''}${shareButton}${button('library','Os meus torneios','btn folder','folder')}</div>`}
   </div>`;
-  const nav=[['setup','trophy','Torneio'],['summary','grid','Resumo'],['live','live','Live'],['games','calendar','Jogos'],['standings','table','Classificação'],['bracket','tree','Eliminatórias']];
+  const nav=[['setup','trophy','Torneio'],['summary','grid','Resumo'],['live','live','Live'],['games','calendar','Jogos'],['standings','table','Classificação'],['bracket','tree','Eliminatórias'],['records','medal','Histórico']];
   function navItem([id,symbol,title]){
     const current=tab===id?'aria-current="page"':'';
     if(id!=='live')return button(id,title,'nav-item',symbol,current);
@@ -159,7 +164,7 @@ function header() {
   }
   return `${saved?'':`<div class="alert">O navegador não conseguiu guardar. <button data-action="export">Exportar cópia</button> antes de fechar.</div>`}
     <section class="hero ${active && tab!=='setup'?'small':''}"><div class="wrap">
-      <div class="hero-content">
+      ${tab==='records'?archive.hero():`<div class="hero-content">
         <div class="eyebrow"><i></i>${lobby?'Torneio de futebol virtual':esc(status(t))}</div>
         <div class="title-line"><h1 class="${t.title.length>22?'long':''}">${esc(t.title)}</h1>${spectator || lobby?'':mini('rename','Alterar nome do torneio','edit')}</div>
         <div class="metadata">
@@ -167,7 +172,7 @@ function header() {
           <span>${icon('game',19)}${fmt(t.config.consoles,'consola','consolas')} PS5</span>
           <span>${icon('repeat',17)}Liga a ${t.config.legs===1?'uma volta':'duas voltas'}</span>
         </div>
-      </div>
+      </div>`}
     </div></section>
     <nav aria-label="Torneio"><div class="wrap navigation">
       ${(lobby?nav.slice(1):nav).map(navItem).join('')}
@@ -175,13 +180,20 @@ function header() {
     </div></nav>`;
 }
 function render() {
-  const tableOffset=tab==='standings' ? $('.table-scroll')?.scrollLeft : 0;
+  const tableOffset=tab==='standings'||tab==='records' ? $('.table-scroll')?.scrollLeft : 0;
   const restored=route.read(t,tab,lobby);
   if(restored)({tab,stage,playerFilter,pending,slotPage,viewed}=restored);
-  document.title=t.title+' · Matchday';
+  document.title=(tab==='records'?'Histórico':t.title)+' · Matchday';
   const overview=()=>LiveView({t,T,button,icon,esc,h2,avatar,phaseBanner,matchCard,matchDone,canEdit:canScore(t.stages.length-1),tab,liveGames:T.liveGames(t)});
-  if(lobby)renderLobby();
-  else app.innerHTML=header()+`<div class="wrap content">${({setup,summary:overview,live:overview,games:schedule,standings,bracket})[tab]()}</div>`;
+  if(tab==='records'){
+    if(!archive.active)enterArchive();
+    app.innerHTML=header()+`<div class="wrap content">${archive.page()}</div>`;
+  }else{
+    archive.active=false;
+    clearTimeout(recordTimer);
+    if(lobby)renderLobby();
+    else app.innerHTML=header()+`<div class="wrap content">${({setup,summary:overview,live:overview,games:schedule,standings,bracket})[tab]()}</div>`;
+  }
   route.sync({tab,stage,playerFilter,pending,slotPage,viewed},lobby);
   if(tableOffset && $('.table-scroll'))$('.table-scroll').scrollLeft=tableOffset;
   const nav=$('.navigation'),active=$('.nav-item[aria-current]');
@@ -239,13 +251,18 @@ function leagueSummary(){
   return `<span>${games(per)} por jogador</span> · <span>${games(total)} na liga</span> · <span>${fmt(Math.ceil(total/Math.min(t.config.consoles,Math.floor(n/2))),'turno','turnos')}</span>`;
 }
 function minimumPlayers(){return Math.max(2,t.config.cut);}
+// Os torneios que já tinham uma final mantêm o calendário original.
+function plansThirdPlace() {
+  const q=T.cut(t);
+  return q>=4 && (t.stages.length<=Math.log2(q) || t.config.thirdPlace===true);
+}
 const legOptions=[[1,'Jogo único'],[2,'Ida e volta']];
 const cutOptions=[[0,'Automático'],[2,'2 primeiros'],[4,'4 primeiros'],[8,'8 primeiros'],[16,'16 primeiros']];
 function formatDescription(){
   const q=T.cut(t);
   if(!q)return 'O número de apurados depende dos inscritos.';
   const first={2:'a final',4:'as meias-finais',8:'os quartos de final',16:'os oitavos de final'}[q];
-  return `Os ${q} primeiros passam para ${first}.${q>2?' Eliminatórias '+(t.config.ko===2?'a duas mãos.':'a jogo único.'):''} Final ${t.config.finalLegs===2?'a duas mãos':'a jogo único'}.`;
+  return `Os ${q} primeiros passam para ${first}.${q>2?' Eliminatórias '+(t.config.ko===2?'a duas mãos.':'a jogo único.'):''} Final ${t.config.finalLegs===2?'a duas mãos':'a jogo único'}.${plansThirdPlace()?' Os vencidos das meias-finais disputam o 3.º lugar num jogo único'+(t.config.consoles===2?', em simultâneo com a final.':'.'):''}`;
 }
 function setup() {
   const n=t.players.length,c=t.config,draft=!t.stages.length;
@@ -268,7 +285,7 @@ function setup() {
        ${!spectator && !t.share && !t.stages[0].some(m=>m.score||m.live)?button('unlock','Voltar às inscrições','text-link center'):''}`}
     ${!spectator?`<div class="tournament-actions">
       ${button('new','Novo torneio','btn quiet','add')}
-      ${button('library','Histórico','btn quiet','time')}
+      ${button('library','Meus torneios','btn quiet','folder')}
       ${draft?'':button('restart','Reiniciar com estes jogadores','text-link','repeat')}
       ${n||tournaments.length>1?button('delete:'+current,'Apagar torneio','text-link danger-link','trash'):''}
     </div>`:''}
@@ -293,6 +310,13 @@ function editName(id) {
     const next=data.get('newName').trim();
     if(!next)return error('Escreve um nome.');
     if(edit && t.players.some((p,i)=>i!==id && T.key(p)===T.key(next)))return error('Já existe um jogador com esse nome.');
+    if(edit && t.record && next!==t.players[id]){
+      const item=t;
+      return confirmBox('Alterar jogador?','O torneio sai do histórico até voltares a apurar os dados com o nome corrigido.','Alterar',()=>{
+        if(item!==t)return toast('O torneio mudou. Volta a tentar.');
+        t.players[id]=next; update();
+      });
+    }
     if(edit)t.players[id]=next;else t.title=next;
     update();
   });
@@ -346,6 +370,8 @@ function draw() {
   }
   const proposal=T.draw(t);
   const q=T.cut(proposal);
+  if(q>=4)proposal.config.thirdPlace=true;
+  else delete proposal.config.thirdPlace;
   modal('Sorteio do torneio',`<p>${hosted?'Ao iniciar, os nomes, equipas e resultados ficam públicos e atualizam-se em direto.':'Confirma a distribuição antes de começar.'}</p>
     <div class="draw-list">${proposal.order.map((id,i)=>`<div class="line"><span class="seed">${i+1}</span>${avatar(id)}<b>${esc(t.players[id])}</b>${proposal.config.mode==='manual'?`<input aria-label="Equipa de ${esc(t.players[id])}" class="draw-team" data-default-club="${id}" maxlength="40" placeholder="Equipa" value="${esc(proposal.clubs[id]||'')}" ${clubSearchAttrs}>`:`<span>${esc(proposal.clubs[id]||'Por jogo')}</span>`}</div>`).join('')}</div>
     <div class="summary"><b>${games(proposal.stages[0].length)} na liga · ${people(q)} na fase final</b>
@@ -366,32 +392,47 @@ function placeholder(symbol,title,text) {
 }
 function phaseBanner() {
   const s=t.stages.length-1, champ=T.champion(t);
-  if(champ!==null)return `<section class="panel banner winner">${icon('trophy',40)}<div><small>Campeão do torneio</small><h2>${esc(t.players[champ])}</h2></div>
-    ${spectator?'':button('new','Novo torneio','btn','add')}</section>`;
+  if(champ!==null){
+    const complete=T.complete(t,s);
+    const final=Liga.outcome(t.stages[s],0), runner=champ===final.a?final.b:final.a;
+    const third=T.hasThirdPlace(t,s)?Liga.outcome(t.stages[s],1).winner:null;
+    return `<section class="panel banner winner">${icon('trophy',40)}<div><small>Campeão do torneio</small><h2>${esc(t.players[champ])}</h2>
+      <p>2.º · ${esc(t.players[runner])}${third!==null?' &nbsp; 3.º · '+esc(t.players[third]):''}</p>
+      ${!complete?'<p>Falta terminar o jogo pelo 3.º lugar.</p>':''}</div>
+      <div class="winner-actions">
+        ${complete && !t.record && canCertify() && (!hosted || t.share)?button('certify','Apurar dados do torneio','btn primary','medal'):''}
+        ${complete?button('records',t.record?'Ver no histórico':'Histórico','btn',t.record?'check':'medal'):button('live','Ver 3.º lugar','btn','live')}
+        ${!spectator && complete?button('new','Novo torneio','btn quiet','add'):''}</div></section>`;
+  }
   if(!T.complete(t,s))return '';
+  const next=T.stageTitle(t,s+1)==='Final' && plansThirdPlace()?'final e 3.º lugar':T.stageTitle(t,s+1).toLowerCase();
   return `<section class="panel banner">${icon('check',25)}<div><b>${T.stageTitle(t,s)} · Concluída</b><p>Todos os resultados foram registados.</p></div>
-  ${spectator?'':button('advance','Iniciar '+T.stageTitle(t,s+1).toLowerCase(),'btn primary','play')}</section>`;
+  ${spectator?'':button('advance','Iniciar '+next,'btn primary','play')}</section>`;
 }
 function advance(){
-  const s=t.stages.length;
+  const s=t.stages.length, original=t;
   if(!T.complete(t,s-1) || T.champion(t)!==null)return;
-  const fixtures=T.fixtures(t,s),twoLegs=fixtures.some(m=>m.round===2);
-  modal(T.stageTitle(t,s),`<p>${fixtures.length===1?'Final a jogo único.':twoLegs?'Na segunda mão, os jogadores trocam de lado.':'Cada eliminatória terá um jogo.'}</p>
+  const third=plansThirdPlace() && T.stageTitle(t,s)==='Final';
+  const next={...t,config:{...t.config,...(third?{thirdPlace:true}:{})},stages:t.stages.slice()};
+  const fixtures=T.fixtures(next,s),twoLegs=fixtures.some(m=>m.round===2);
+  const message=third?(t.config.consoles===2?'A final e o jogo pelo 3.º lugar começam juntos, um em cada campo.':'O jogo pelo 3.º lugar segue-se ao primeiro jogo da final.'):
+    fixtures.length===1?'Final a jogo único.':twoLegs?'Na segunda mão, os jogadores trocam de lado.':'Cada eliminatória terá um jogo.';
+  modal(phaseTitle(next,s),`<p>${message}</p>
     <div class="draw-list">${fixtures.map(m=>`<div class="pair">
       <div>${sideLabel(0)}<b>${esc(t.players[m.home])}</b></div>
-      <span>${twoLegs?(m.round===1?'Ida':'Volta'):'VS'}</span>
+      <span>${third?(m.tie===1?'3.º lugar':'Final'+(twoLegs?' · '+m.round+'.ª mão':'')):(twoLegs?(m.round===1?'Ida':'Volta'):'VS')}${third?'<small>Campo '+m.console+'</small>':''}</span>
       <div>${sideLabel(1)}<b>${esc(t.players[m.away])}</b></div></div>`).join('')}</div>`,
-    'Confirmar jogos',()=>{T.advance(t);persist();navigate('live');},{symbol:'check'});
+    'Confirmar jogos',()=>{
+      if(t!==original || !T.advance(next))return error('Os jogos mudaram. Volta a abrir esta fase.');
+      t=next;persist();navigate('live');
+    },{symbol:'check'});
 }
 function matchDone(s,m,item=t) {
   if(!m.score)return false;
-  if(!s || (m.round===1 && item.stages[s].some(x=>x.round===2)))return true;
+  if(!s || (m.round===1 && item.stages[s].some(x=>x.tie===m.tie && x.round===2)))return true;
   return Liga.outcome(item.stages[s],m.tie).complete;
 }
-function matchLabel(s,m) {
-  if(!s)return 'Jornada '+m.round;
-  return t.stages[s].some(g=>g.round===2)?m.round+'.ª mão':'Jogo único';
-}
+
 function matchSide(m,i,editable=false) {
   const id=i===0?m.home:m.away;
   return `<div class="side">${sideLabel(i)}${avatar(id)}<b>${esc(t.players[id])}</b>${editable && t.config.mode==='manual'?`<input class="team-name" name="team${i}" aria-label="Equipa de ${esc(t.players[id])}" maxlength="40" placeholder="Equipa" value="${esc(m.teams?.[i]??t.clubs[id])}" ${clubSearchAttrs}>`:`<small>${esc(m.teams?.[i]??t.clubs[id])}</small>`}</div>`;
@@ -407,7 +448,7 @@ function matchCard(s,index) {
   return `<article class="match panel ${m.live?'live':''} ${done?'done':''}">
     <div class="line match-top">
       <div class="match-meta"><span class="ps ps${m.field||m.console}">${icon('game',17)}${fieldLabel(m.field||m.console)}</span>
-        <small>${matchLabel(s,m)}</small></div>
+        <small>${fixtureLabel(t,s,m)}</small></div>
       ${done?'<span class="finished-label">Terminado</span>':m.live?'<span class="live-label">Em direto</span>':
         `<span class="waiting-label">${m.score?'Aguarda penáltis':'Por jogar'}</span>`}</div>
     ${matchClock(m,s+':'+index)}
@@ -441,7 +482,7 @@ function schedule() {
       <div class="line progress-heading">${h2('calendar','Jogos')}<b>${done} / ${matches.length}</b></div>
       <progress max="${matches.length}" value="${done}" aria-label="Jogos concluídos"></progress>
       <div class="filters">
-        ${select('Fase','stage',stage,t.stages.map((_,i)=>[i,T.stageTitle(t,i)]))}
+        ${select('Fase','stage',stage,t.stages.map((_,i)=>[i,phaseTitle(t,i)]))}
         ${select('Filtrar por jogador','filter',playerFilter,[[-1,'Todos os jogadores'],...t.players.map((p,i)=>[i,p])])}
         <label class="checkbox"><input type="checkbox" name="pending" ${pending?'checked':''}>Só por jogar</label>
         ${first?button('jump','Próximo turno','text-link','time'):''}
@@ -479,23 +520,31 @@ function bracket() {
   const columns=[];
   for(let s=1,size=q;s<=Math.log2(q);s++,size/=2) {
     const matches=t.stages[s];
-    const ties=[];
-    for(let i=0;i<size/2;i++) {
+    const ties=[],decisive=size===2 && plansThirdPlace();
+    for(let i=0;i<(decisive?2:size/2);i++) {
+      const bronze=decisive && i===1;
       const out=matches?Liga.outcome(matches,i):null;
+      const live=matches?.find(m=>m.tie===i && m.live);
+      if(live){
+        const side=live.home===out.a?0:1;
+        out.goalsA+=live.live[side];out.goalsB+=live.live[1-side];
+      }
       const name=j=>{
         const seed=seeds[2*i+j];
         if(s===1)return projected?esc(t.players[rows[seed-1].id]):seed+'.º classificado';
-        const prev=t.stages[s-1],winner=prev?Liga.outcome(prev,i*2+j).winner:null;
-        return winner!==null?esc(t.players[winner]):'A definir';
+        const prev=t.stages[s-1], tie=prev?Liga.outcome(prev,bronze?j:i*2+j):null;
+        if(!tie?.complete)return bronze?'Vencido da meia-final '+(j+1):'A definir';
+        const id=bronze?(tie.winner===tie.a?tie.b:tie.a):tie.winner;
+        return esc(t.players[id]);
       };
-      const score=(goals,id)=>out && (out.goalsA+out.goalsB || matches.some(m=>m.tie===i && m.score))
+      const score=(goals,id)=>out && (live || matches.some(m=>m.tie===i && m.score))
         ?`<b>${goals}${out.needsPens && out.complete && out.winner===id?' *':''}</b>`:'';
-      ties.push(`<div class="tie">
+      ties.push(`${bronze?'<h3 class="bronze-heading">3.º lugar</h3>':''}<div class="tie${bronze?' bronze':''}">
         <div class="duel">
           <div class="${out && out.winner===out.a?'won':''}">${name(0)}${score(out?.goalsA,out?.a)}</div>
           <div class="${out && out.winner===out.b?'won':''}">${name(1)}${score(out?.goalsB,out?.b)}</div>
           ${matches?`<footer>${matches.map((m,k)=>m.tie!==i?'':button('score:'+s+':'+k,
-            (m.round===2?'Volta':matches.some(x=>x.round===2)?'Ida':'Jogo')+' · '+(m.score?m.score.join('–'):spectator?'Por jogar':'Registar'),'text-link','',canScore(s) && T.canPlay(t,s,m)?'':'disabled')).join('')}</footer>`:''}
+            (m.round===2?'Volta':matches.some(x=>x.tie===i && x.round===2)?'Ida':'Jogo')+' · '+(m.live?'Em direto':m.score?m.score.join('–'):spectator?'Por jogar':'Registar'),m.live?'text-link duel-live':'text-link','',canScore(s) && T.canPlay(t,s,m)?'':'disabled')).join('')}</footer>`:''}
         </div></div>`);
     }
     columns.push(`<section><h3>${T.stages[size]}</h3><div class="round">${ties.join('')}</div></section>`);
@@ -517,7 +566,7 @@ function scoreModal(s,index) {
       <button type="button" class="adjust" data-field="${key+i}" data-inc="1" aria-label="Aumentar">${icon('add',16)}</button>
     </div>`).join('')}</div>`;
   }
-  modal(m.score?'Editar resultado':'Registar resultado',`<p class="context">${T.stageTitle(t,s)} · ${matchLabel(s,m)}<br>${fieldLabel(m.field||m.console)}</p>
+  modal(m.score?'Editar resultado':'Registar resultado',`<p class="context">${T.hasThirdPlace(t,s)?'':T.stageTitle(t,s)+' · '}${fixtureLabel(t,s,m)}<br>${fieldLabel(m.field||m.console)}</p>
     <div class="versus">${matchSide(m,0,true)}<div class="score">VS</div>${matchSide(m,1,true)}</div>
     ${inputs('g',m.score||m.live)}
     ${!m.score?`<div class="live-controls">${button('partial:'+s+':'+index,m.live?'Guardar marcador parcial':'Guardar como parcial','text-link','live')}
@@ -569,16 +618,142 @@ function setScore(s,index,score,pens,teams=null) {
     if(newChampion || (finished && t.stages.length===s+1))window.scrollTo(0,0);
     else if(s && !finished && other>=0 && t.stages[s][other].score && !matchDone(s,t.stages[s][other]))scoreModal(s,other);
   };
-  if(!score || lostStage) {
-    const warning=[lostLeg?'O resultado da segunda mão também será apagado.':'',lostStage?'Esta alteração apaga as fases seguintes e os respetivos resultados.':'','Queres continuar?'].filter(Boolean).join(' ');
+  const withdraw=t.record && !R.matches(next,t.record);
+  if(!score || lostStage || withdraw) {
+    const warning=[lostLeg?'O resultado da segunda mão também será apagado.':'',lostStage?'Esta alteração apaga as fases seguintes e os respetivos resultados.':'',withdraw?'O torneio sai do histórico até voltares a apurar os dados.':'','Queres continuar?'].filter(Boolean).join(' ');
     confirmBox(!score?'Apagar resultado?':'Alterar apuramento?',warning,!score?'Apagar':'Confirmar',save,true);
   }else save();
 }
 
+// Um apuramento pertence à mesma revisão que os resultados que o justificam.
+// O painel global lê apenas esses resumos e não muda o torneio em curso.
+const onlineArchive=hosted || directLink;
+const canCertify=()=>!lobby && (onlineArchive?editorRole==='owner':!spectator);
+const archive=RecordsView({icon,button,select,esc,fmt,h2,modal,online:onlineArchive,canCertify});
+let recordTimer, readVersion=0, preparing=false, certifying=false;
+function enterArchive() {
+  archive.active=true;
+  if(onlineArchive)refreshArchive();
+  else archive.load(tournaments.map((item,id)=>({id,title:item.title,record:item.record})));
+}
+async function refreshArchive() {
+  if(tab!=='records' || !onlineArchive)return;
+  const version=++readVersion;
+  clearTimeout(recordTimer);
+  try {
+    const rows=await Live.records();
+    if(version!==readVersion || tab!=='records')return;
+    if(archive.load(rows))render();
+  }catch{
+    if(version!==readVersion || tab!=='records')return;
+    archive.failed=true;
+    render();
+  }finally{
+    if(version===readVersion && tab==='records' && !document.hidden)
+      recordTimer=setTimeout(refreshArchive,30000);
+  }
+}
+document.addEventListener('visibilitychange',()=>{
+  if(document.hidden)clearTimeout(recordTimer);
+  else refreshArchive();
+});
+window.addEventListener('online',refreshArchive);
+
+function prepareRecords(all) {
+  if(!canCertify() || preparing || certifying)return;
+  preparing=true;
+  const currentItem=t;
+  modal('Apurar dados','<p role="status">A verificar os jogos terminados…</p>');
+  const form=$('#modal-form');
+  const cancelled=()=>!dialog.open || form!==$('#modal-form') || !canCertify();
+  runOnline(async()=>{
+    const batch=[];
+    let pending=0;
+    function consider(item,id,doc) {
+      if(item.record)return;
+      const record=R.build(item);
+      if(!record)return;
+      if(item.share?.pending || flights.has(id) || findItem(id)?.share?.pending){pending++;return;}
+      batch.push({id,title:item.title,item,record,doc,updated:item.updated});
+    }
+    if(!all){
+      if(currentItem!==t || (onlineArchive && !t.share))return dialog.close();
+      consider(t,onlineArchive?t.share.id:current,t.share?Sharing.snapshot(t):null);
+    }else if(onlineArchive){
+      for(const row of await Live.records()){
+        if(cancelled())return;
+        if(!Sharing.validId(row.id) || R.valid(row.record))continue;
+        const doc=await Live.read(row.id);
+        if(!doc)continue;
+        consider(Sharing.restore(doc),row.id,doc);
+      }
+    }else{
+      tournaments.forEach((item,i)=>consider(item,i,item.share?Sharing.snapshot(item):null));
+    }
+    if(cancelled())return;
+    if(!batch.length){
+      modal('Apurar dados',`<p>${pending?'Ainda há resultados por sincronizar. Aguarda pela gravação e tenta novamente.':'Não há torneios terminados por apurar.'}</p>
+        <p class="hint">É preciso terminar a final e, quando houver, o jogo pelo 3.º lugar, incluindo os penáltis.</p>
+        ${button('close','Fechar','btn big')}`);
+      return;
+    }
+    batch.sort((a,b)=>b.record.finishedAt-a.record.finishedAt);
+    modal(all?'Apurar torneios terminados':'Apurar dados do torneio',archive.review(batch,pending),
+      onlineArchive?'Publicar no histórico':'Guardar no histórico',()=>{
+        const selected=batch.filter((_,i)=>$('#modal-form').querySelector('[data-edition="'+i+'"]')?.checked!==false);
+        if(!selected.length)return error('Seleciona pelo menos um torneio.');
+        if(!certifying)runOnline(()=>saveRecords(selected));
+      },{symbol:'medal'});
+  }).finally(()=>{preparing=false;});
+}
+async function saveRecords(batch) {
+  if(!canCertify() || certifying)return;
+  certifying=true;
+  const failures=[];
+  try{
+    if(batch.some(row=>row.doc) && await Live.role()!=='owner')return error('Entra com a conta do organizador.');
+    for(const row of batch){
+      const {id,doc,item,title,updated}=row, record={...row.record,at:Date.now()};
+      try{
+        if(!canCertify())throw Error('Sessão terminada.');
+        if(doc){
+          const key=onlineArchive?id:item.share?.id;
+          const local=findItem(key);
+          if(!key || local?.share?.pending || flights.has(key))throw Error('Há resultados por sincronizar.');
+          const expected=doc.revision||0;
+          // Não atualizar "updated". Apurar uma edição antiga não a torna a página inicial.
+          const next={...doc,record,revision:expected+1};
+          await Live.save(key,next,expected);
+          if(findItem(key))receive(key,next);
+        }else{
+          if(onlineArchive || tournaments[id]!==item || item.updated!==updated || item.record ||
+             item.share || corrupted || !R.matches(item,record))throw Error('Revê os resultados antes de apurar.');
+          item.record=record;
+          store();
+          if(!saved){delete item.record;throw Error('Não foi possível guardar neste navegador.');}
+        }
+      }catch(err){
+        failures.push(title+' — '+(err.conflict?'Os resultados mudaram. Volta a apurar.':err.message));
+      }
+    }
+    const count=batch.length-failures.length;
+    archive.active=false;
+    if(failures.length){
+      render();
+      modal('Verificar apuramentos',`<p>${count} de ${batch.length} confirmados. Volta a verificar os restantes.</p>
+        ${failures.map(msg=>`<p class="hint">${esc(msg)}</p>`).join('')}${button('close','Fechar','btn big')}`);
+    }else{
+      navigate('records');
+      toast(fmt(count,'torneio apurado.','torneios apurados.'));
+    }
+  }finally{certifying=false;}
+}
+
+
 function library() {
   const finished=item=>fmt(item.stages.reduce((n,stage,s)=>n+stage.filter(m=>matchDone(s,m,item)).length,0),'jogo concluído','jogos concluídos');
   modal('Os meus torneios',`<div class="line library-actions">${button('new','Novo torneio','btn primary','add') }${button('import','Importar','btn','upload')}</div>
-    <h3 class="history-title">Histórico</h3>
+    <div class="line history-title"><h3>Torneios guardados</h3>${button('records','Histórico','text-link','medal')}</div>
     <div class="library-list">${tournaments.map((item,i)=>`<div class="library-item ${i===current?'chosen':''}">
       <button data-action="open:${i}" type="button"><b>${esc(item.title)}</b>
       <small>${i===current?'Aberto · ':''}${status(item)} · ${people(item.players.length)}</small>
@@ -630,7 +805,7 @@ function deleteTournament(i){
   if(!item || spectator || lobby)return;
   const id=item.share?.id, revision=item.revision;
   const count=item.stages.flat().filter(m=>m.score).length;
-  modal('Apagar torneio?',`<p>Vais apagar <b>${esc(item.title)}</b> e os respetivos resultados (${games(count)}).</p>
+  modal('Apagar torneio?',`<p>Vais apagar <b>${esc(item.title)}</b> e os respetivos resultados (${games(count)}).${item.record?' Esta edição também sai do histórico e deixa de contar para os totais.':''}</p>
     <p class="hint">${id?'O torneio será removido do site e deste navegador. O link público deixará de funcionar.':'Esta cópia será removida deste navegador.'} ${i===current?'Serão abertas novas inscrições em branco.':''}</p>
     ${button('export:'+i,'Exportar cópia antes de apagar','btn quiet big','export')}`,'Apagar torneio',()=>runOnline(async()=>{
       if(tournaments[i]!==item || item.revision!==revision)return error('O torneio foi atualizado. Revê os dados e volta a tentar.');
@@ -670,7 +845,7 @@ $('#import').onchange=async e=>{
   try {
     if(file.size>5000000)throw Error();
     const imported=JSON.parse(await file.text());
-    delete imported.share;delete imported.streams;
+    delete imported.share;delete imported.streams;delete imported.record;
     if(!T.valid(imported))throw Error();
     imported.privateCopy=true;
     tournaments.push(imported);switchTo(tournaments.length-1);toast('Cópia importada. Usa Partilhar para a publicar.');
@@ -707,6 +882,7 @@ document.addEventListener('submit',e=>{
 });
 app.addEventListener('change',e=>{
   const {name,value,checked}=e.target;
+  if(name==='record-order' && tab==='records'){archive.order=value;render();return;}
   if(['consoles','legs','ko','finalLegs','cut'].includes(name) && !t.stages.length && !spectator && !lobby){
     if(!(name==='cut'?cutOptions:legOptions).some(([choice])=>choice===+value))return;
     t.config[name]=+value;persist();render();
@@ -720,10 +896,15 @@ document.addEventListener('click',e=>{
   if(!button || button.disabled)return;
   const [act,...args]=button.dataset.action.split(':');
   if(lobby && !guestActions.includes(act))return;
-  if(spectator && !['account','logout','online','attach','summary','live','setup','games','standings','bracket','player','rules','close','reset','next','prev','jump'].includes(act) && !(editorRole && (act==='startboth' || ((act.startsWith('clock') || ['start','goal','score','clear','partial','stoplive'].includes(act)) && canScore(+args[0])))))return;
+  if(spectator && !historyActions.includes(act) && !(canCertify() && ['certify','certify-all'].includes(act)) && !['account','logout','online','attach','summary','live','setup','games','standings','bracket','player','rules','close','reset','next','prev','jump'].includes(act) && !(editorRole && (act==='startboth' || ((act.startsWith('clock') || ['start','goal','score','clear','partial','stoplive'].includes(act)) && canScore(+args[0])))))return;
   const [i,j]=args.map(Number);
   switch(act){
     case 'close':dialog.close();break;
+    case 'records':navigate('records');break;
+    case 'reload-records':refreshArchive();break;
+    case 'career':archive.career(i);break;
+    case 'edition':archive.edition(i);break;
+    case 'certify':case 'certify-all':prepareRecords(act==='certify-all');break;
     case 'games':navigate('games',true,args[0]==='upcoming');break;
     case 'live':case 'summary':case 'setup':case 'bracket':case 'standings':navigate(act);break;
     case 'rename':editName();break;
@@ -930,7 +1111,8 @@ function receive(id,doc,force=false,mergeBase=null) {
     }
   }
   t=next;
-  if(spectator && !loaded) {tab='summary';loaded=true;}
+  if(spectator && !loaded) {if(tab!=='records')tab='summary';loaded=true;}
+  if(tab==='records' && old?.record?.at!==next.record?.at)refreshArchive();
   if(moved){stage=t.stages.length-1;resetFilters();}
   render();
 }
@@ -958,6 +1140,7 @@ function mergeChanges(base,mine,remote) {
   if(!base || !remote)return null;
   const equal=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
   const fields=['players','clubs','order','title','streams'];
+  if(base.record?.at!==mine.record?.at || base.record?.at!==remote.record?.at)return null;
   if(fields.some(k=>!equal(base[k],mine[k])||!equal(base[k],remote[k])) ||
     base.results.length!==mine.results.length || base.results.length!==remote.results.length)return null;
   const result=JSON.parse(JSON.stringify(remote));
@@ -1164,7 +1347,7 @@ function shareSettings(){
   });
 }
 function unpublish(){
-  confirmBox('Desativar a partilha?','O link público deixa de mostrar os resultados. A tua cópia local mantém-se.','Desativar',()=>runOnline(async()=>{
+  confirmBox('Desativar a partilha?','O torneio sai do site e do histórico público. A tua cópia local mantém-se.','Desativar',()=>runOnline(async()=>{
     const item=t,id=item.share.id;
     await Live.unpublish(id,item.revision);
     item.privateCopy=true;

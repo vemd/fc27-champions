@@ -4,6 +4,16 @@ function fieldLabel(n) {
   const owner = n === 1 ? 'Victor' : 'Helmar';
   return `Campo ${n} · PS5 (Play do ${owner})`;
 }
+function phaseTitle(t,s) {
+  return Tournament.hasThirdPlace(t,s)?'Final e 3.º lugar':Tournament.stageTitle(t,s);
+}
+function fixtureLabel(t,s,m) {
+  if(!s)return 'Jornada '+m.round;
+  const two=t.stages[s].some(g=>g.tie===m.tie && g.round===2);
+  const leg=two?m.round+'.ª mão':'Jogo único';
+  if(!Tournament.hasThirdPlace(t,s))return leg;
+  return m.tie===1?'3.º lugar':two?'Final · '+leg:'Final';
+}
 
 function livePoints(row) {
   if(row.livePts===undefined)return '';
@@ -46,9 +56,8 @@ function LiveView({t,T,button,icon,esc,h2,avatar,phaseBanner,matchDone,canEdit,t
   const pending=matches.filter(m=>!matchDone(s,m));
   const running=pending.filter(m=>m.live);
   const startBoth=canEdit && liveGames.length===2 && liveGames.every(m=>m && !m.score && !m.live);
-  const phase=T.stageTitle(t,s);
-  const label=(m,stage=s)=>stage===0?'Jornada '+m.round:
-    t.stages[stage].some(a=>a.round===2)?m.round+'.ª mão':'Jogo único';
+  const phase=phaseTitle(t,s);
+  const label=(m,stage=s)=>fixtureLabel(t,stage,m);
   const name=(m,i)=>esc(t.players[i?m.away:m.home]);
   const club=(m,i)=>esc(m.teams?.[i] ?? t.clubs[i?m.away:m.home] ?? '');
   const ps=n=>`<span class="ps ps${n}">${icon('game',18)}${fieldLabel(n)}</span>`;
@@ -132,7 +141,7 @@ function LiveView({t,T,button,icon,esc,h2,avatar,phaseBanner,matchDone,canEdit,t
     return `<div class="lv-fixture ${m.live?'lv-on':matchDone(stage,m)?'lv-finished':''}">
       <div class="lv-info"><span class="ps ps${field}">${fieldLabel(field)}</span>
       ${m.live?'<span class="lv-state">Em direto</span>':matchDone(stage,m)?'<span class="finished-label">Terminado</span>':''}
-      <small>${m.score?T.stageTitle(t,stage):'Turno '+m.slot} · ${label(m,stage)}</small></div>
+      <small>${m.score?(T.hasThirdPlace(t,stage)?'':T.stageTitle(t,stage)+' · '):'Turno '+m.slot+' · '}${label(m,stage)}</small></div>
       ${m.live?matchClock(m,stage+':'+t.stages[stage].indexOf(m)):''}
       <div class="lv-result">
         <div>${sideLabel(0)}<b>${name(m,0)}</b><small>${club(m,0)}</small></div>

@@ -2,7 +2,7 @@
 const MatchdayNavigation = (() => {
   'use strict';
   const names = {setup:'torneio', summary:'resumo', live:'live', games:'jogos',
-    standings:'classificacao', bracket:'eliminatorias'};
+    standings:'classificacao', bracket:'eliminatorias', records:'historico'};
   const tabs = new Map(Object.entries(names).map(([tab, name]) => [name, tab]));
   const panels = ['.table-scroll', '.bracket-scroll', '.roster-list', '.lv-scorers ol'];
 

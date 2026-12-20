@@ -157,6 +157,18 @@
     const db = await client(true);
     return checked(await db.from(table).select('id, title:snapshot->>title, updated:snapshot->>updated').not('snapshot','is',null).order('snapshot->>updated',{ascending:false}) .limit(1000)) || [];
   }
+  // Ler apenas os apuramentos e os títulos. O calendário completo só é
+  // necessário ao apurar uma edição ou ao abrir a sua ligação.
+  async function records() {
+    const db = await client(true), rows = [], size = 250;
+    for (let offset = 0; ; offset += size) {
+      const page = checked(await db.from(table)
+        .select('id,title:snapshot->>title,record:snapshot->record')
+        .not('snapshot','is',null).order('id').range(offset,offset+size-1)) || [];
+      rows.push(...page);
+      if (page.length < size) return rows;
+    }
+  }
 
   function watch(id, onData, onStatus = () => {}) {
     if (!configured || !uuid.test(id)) { onStatus('error'); return () => {}; }
@@ -230,7 +242,7 @@
   }
 
   globalThis.Live = Object.freeze({
-    configured, url, read, list, user, login, logout, role, watch, save,
+    configured, url, read, list, records, user, login, logout, role, watch, save,
     publish: (id, snapshot) => write(id, snapshot),
     unpublish: (id,revision) => write(id,null,revision)
   });

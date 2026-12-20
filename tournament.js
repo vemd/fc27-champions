@@ -98,10 +98,12 @@ const Tournament = (() => {
   function validFormat(c) {
     return [c.legs,c.consoles,c.ko].every(k=>k===1 || k===2) &&
       (c.finalLegs===undefined || c.finalLegs===1 || c.finalLegs===2) &&
+      (c.thirdPlace===undefined || typeof c.thirdPlace==='boolean') &&
       [0,2,4,8,16].includes(c.cut) && ['manual','fixed','random'].includes(c.mode);
   }
   const pool = t => t.config.clubs || catalog.slice(0, Math.max(16, t.players.length));
   const stageTitle = (t,s) => s === 0 ? 'Fase de liga' : stages[cut(t) / 2**(s-1)];
+  const hasThirdPlace = (t,s) => t.config.thirdPlace===true && s>1 && stageTitle(t,s)==='Final';
   const standings = t => Liga.table(t.order, t.stages[0]);
   function scorers(t) {
     const rows=t.players.map((_,id)=>({id,goals:0,played:0}));
@@ -130,12 +132,26 @@ const Tournament = (() => {
   function participants(t,s) {
     if(s===0) return t.order;
     if(s===1) return Liga.bracket(standings(t).slice(0,cut(t)).map(row=>row.id));
-    return ties(t.stages[s-1]).map(o=>o.winner);
+    const previous=ties(t.stages[s-1]);
+    const winners=previous.map(o=>o.winner);
+    if(!hasThirdPlace(t,s))return winners;
+    return winners.concat(previous.map(o=>o.complete ? (o.winner===o.a ? o.b : o.a) : null));
   }
   function fixtures(t,s) {
-    const ids=participants(t,s);
-    const matches=s===0 ? Liga.league(ids,t.config.legs,t.config.consoles)
-                        : Liga.knockout(ids,t.config.ko,t.config.consoles,t.config.finalLegs);
+    const ids=participants(t,s), {legs,consoles,ko,finalLegs}=t.config;
+    const third=hasThirdPlace(t,s);
+    const matches=s===0 ? Liga.league(ids,legs,consoles)
+                        : Liga.knockout(third ? ids.slice(0,2) : ids,ko,consoles,finalLegs);
+    if(third) {
+      // A final conserva a ordem de casa/fora das suas mãos. O bronze
+      // joga-se uma só vez, ao lado da ida ou no turno seguinte.
+      const [bronze]=Liga.knockout(ids.slice(2),1,consoles);
+      bronze.tie=1;
+      bronze.console=consoles;
+      bronze.slot=consoles===2 ? 1 : 2;
+      if(matches[1])matches[1].slot=bronze.slot+1;
+      matches.splice(1,0,bronze);
+    }
     if(t.config.mode==='manual') {
       for(const m of matches) m.teams=[t.clubs[m.home]||'',t.clubs[m.away]||''];
     }
@@ -327,7 +343,7 @@ const Tournament = (() => {
       return true;
     } catch {return false;}
   }
-  return {catalog,suggestClubs,limits,stages,key,unique,blank,cut,pool,stageTitle,standings,scorers,ties,complete,champion,validTeam,
+  return {catalog,suggestClubs,limits,stages,key,unique,blank,cut,pool,stageTitle,hasThirdPlace,standings,scorers,ties,complete,champion,validTeam,
     participants,fixtures,advance,draw,canPlay,liveGames,withScore,valid};
 })();
 if(typeof module!=='undefined' && module.exports) module.exports=Tournament;

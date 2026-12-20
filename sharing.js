@@ -3,6 +3,7 @@
 const Sharing = (()=>{
   'use strict';
   const T=typeof module!=='undefined' && module.exports ? require('./tournament.js') : Tournament;
+  const R=typeof module!=='undefined' && module.exports ? require('./records.js') : MatchdayRecords;
   const validId=id=>typeof id==='string' && /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i.test(id);
   function validStream(value) {
     if(!value)return value==='';
@@ -14,7 +15,7 @@ const Sharing = (()=>{
   }
   function snapshot(t) {
     const {title,players,config,clubs,order,updated}=t;
-    const {consoles,legs,ko,cut,mode,finalLegs=1}=config;
+    const {consoles,legs,ko,cut,mode,finalLegs=1,thirdPlace}=config;
     const pool=mode==='manual' ? null : [...T.pool(t)];
     function teams(m) {
       if(mode==='manual') return m.teams ?? [clubs[m.home],clubs[m.away]];
@@ -30,9 +31,10 @@ const Sharing = (()=>{
       return [m.score?.slice()||null, m.pens?.slice()||null, m.live?.slice()||null,
         m.finishedAt??null, m.field??null, ...teams(m)];
     }));
-    return {version:1,revision:t.revision||0,title,players:[...players],config:{consoles,legs,ko,finalLegs,cut,mode,clubs:pool},clubs:[...clubs],order:[...order],updated,
+    return {version:1,revision:t.revision||0,title,players:[...players],config:{consoles,legs,ko,finalLegs,cut,mode,clubs:pool,...(thirdPlace?{thirdPlace:true}:{})},clubs:[...clubs],order:[...order],updated,
       streams:[...(t.share?.streams||t.streams||[])],
-      results,...(Object.keys(clocks).length?{clocks}:{})};
+      results,...(Object.keys(clocks).length?{clocks}:{}),
+      ...(t.record && R.matches(t,t.record)?{record:t.record}:{})};
   }
   function restore(data) {
     if(!data || data.version!==1 || !Array.isArray(data.results) || data.results.length<1 || data.results.length>5)throw Error('Fases inválidas');
@@ -79,6 +81,7 @@ const Sharing = (()=>{
     }
     if(Object.keys(clocks).length)throw Error('Relógio sem jogo em direto');
     if(!T.valid(t))throw Error('Torneio inválido');
+    if(data.record && R.matches(t,data.record))t.record=data.record;
     return t;
   }
   return {snapshot,restore,validStream,validId};
