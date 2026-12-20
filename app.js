@@ -13,7 +13,7 @@ if(location.hash.includes('access_token='))history.replaceState(null,'',location
 const spectator=query.has('torneio');
 let connection='connecting',loaded=false;
 let editorRole=null, watching='',unsubscribe=null;
-const flights=new Map(), baseline=new Map();
+const flights=new Map(), baseline=new Map(), deferred=new Map();
 let tournaments=[], current=0, saved=true, corrupted=false, timer;
 try {
   const data=spectator?null:JSON.parse(localStorage.getItem(KEY));
@@ -430,12 +430,13 @@ function scoreModal(s,index) {
   form.elements.g0.select();sync();
 }
 function setScore(s,index,score,pens) {
-  const next=T.withScore(t,s,index,score,pens);
+  const before=t, next=T.withScore(t,s,index,score,pens);
   const match=t.stages[s][index];
   const other=t.stages[s].findIndex(m=>m.tie===match.tie && m.round===2);
   const lostStage=next.stages.length<t.stages.length;
   const lostLeg=!!(s && match.round===1 && other!==-1 && (t.stages[s][other].score||t.stages[s][other].live) && !score);
   const save=()=>{
+    if(before!==t){toast('Os resultados mudaram. Confirma novamente a alteração.');return;}
     const newChampion=T.champion(next)!==null && T.champion(t)===null;
     t=next;stage=Math.min(stage,t.stages.length-1);
     const finished=T.complete(t,s);
@@ -614,8 +615,11 @@ function partial(s,index,clear) {
   if(m.score)return;
   if(clear) {
     confirmBox('Limpar o marcador parcial?','O jogo volta a ficar por jogar.','Limpar',()=>{
-      delete m.live;delete m.field;update();
-    });return;
+      const currentGame=t.stages[s]?.[index];
+      if(!currentGame?.live)return;
+      delete currentGame.live;delete currentGame.field;update();
+    });
+    $('#modal-form').dataset.scoreGame=s+':'+index;return;
   }
   const form=$('#modal-form');
   const inputs=[form.elements.g0,form.elements.g1];
@@ -649,7 +653,9 @@ function unavailable(text) {
 }
 function receive(id,doc,force=false) {
   const old=findItem(id);
-  if(!force && old?.share?.pending)return;
+  if(!force && old?.share?.pending){
+    deferred.set(id,doc);return;
+  }
   if(!doc) {
     if(spectator)unavailable('O torneio não existe ou deixou de estar partilhado.');
     if(old){delete old.share;delete old.streams;store();if(!spectator && t===old)render();}
@@ -760,7 +766,15 @@ async function pushLive(item) {
       try{receive(id,await Live.read(id),true);}catch{}
     }
     toast((spectator?'Alteração não confirmada. ':'Guardado só localmente. ')+err.message);
-  }finally{flights.delete(id);refreshStatus();}
+  }finally{
+    flights.delete(id);
+    if(deferred.has(id) && !findItem(id)?.share?.pending) {
+      const doc=deferred.get(id);
+      deferred.delete(id);
+      if(findItem(id))receive(id,doc);
+    }
+    refreshStatus();
+  }
 }
 window.addEventListener('online',()=>{for(const item of tournaments)if(item.share?.pending)pushLive(item);});
 function runOnline(fn) {
